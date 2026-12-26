@@ -116,6 +116,21 @@ def _calc_hours_in_city(
     return round(diff_h, 1)
 
 
+def _metro_city(meta: RouteMeta) -> str:
+    """Group airports serving the same metro area for cross-airline Ryanair+WizzAir mixing."""
+    c = (meta.city or "").lower()
+    iata = (meta.iata or "").upper()
+    if "londyn" in c or iata in ("STN", "LTN", "LGW", "LHR"):
+        return "Londyn"
+    if "mediolan" in c or "bergamo" in c or iata in ("BGY", "MXP", "LIN"):
+        return "Mediolan"
+    if "rzym" in c or iata in ("CIA", "FCO"):
+        return "Rzym"
+    if "paryż" in c or iata in ("BVA", "ORY", "CDG"):
+        return "Paryż"
+    return meta.city or iata
+
+
 def _classify_deal(total_pln: float, discount_pct: float, mode: str) -> str:
     if mode == "oneway":
         if total_pln <= 85 or (total_pln <= 130 and discount_pct >= 35):
@@ -228,10 +243,12 @@ class FlightEngine:
         *,
         mode: str = "roundtrip",
         months: int = 3,
-        min_days: int = 2,
-        max_days: int = 5,
+        min_days: int = 1,
+        max_days: int = 3,
         max_price: Optional[float] = None,
+        min_hours: Optional[float] = None,
         airline: str = "all",
+        include_mix: bool = True,
         wdc: bool = False,
         weekend_only: bool = False,
         fri_sat_micro_only: bool = False,
@@ -246,13 +263,41 @@ class FlightEngine:
         if fri_sat_micro_only:
             mode = "roundtrip"
             min_days = 1
-            max_days = 2
-            dep_weekdays = {4, 5}  # Piątek, Sobota
+            max_days = 3
+            dep_weekdays = {4, 5}  # Piątek, Sobota (powrót Niedziela lub Poniedziałek)
 
         snap = self.get_snapshot(months=months, force_refresh=force_refresh)
         q = query.strip().lower()
         today = datetime.date.today()
         outbound_cutoff = (today + datetime.timedelta(days=months * 31)).isoformat()
+
+        def _sort_key(d: dict):
+            if sort in ("weekend_first", "one_night_first"):
+                return (
+                    0 if (d["is_fri_sat_micro"] and d["nights"] == 1) else (1 if d["is_fri_sat_micro"] else 2),
+                    d["nights"] if d["nights"] is not None else 99,
+                    d["total_price"],
+                    d["outbound_date"],
+                )
+            if sort == "hours_desc":
+                return (-(d["hours_in_city"] or 0), d["total_price"])
+            if sort == "discount":
+                return (-d["discount_pct"], d["total_price"])
+            if sort == "per_km":
+                return (d["pln_per_1000km"] if d["pln_per_1000km"] is not None else 999999, d["total_price"])
+            if sort == "date":
+                return (d["outbound_date"], d["total_price"])
+            return (d["total_price"], d["outbound_date"])
+
+        def _oneway_return_url(air: str, dest_iata: str, date_in: str) -> str:
+            if air == "Ryanair":
+                return (
+                    "https://www.ryanair.com/pl/pl/trip/flights/select"
+                    f"?adults=1&teens=0&children=0&infants=0"
+                    f"&dateOut={date_in}&isConnectedFlight=false&discount=0&promoCode="
+                    f"&isReturn=false&originIata={dest_iata}&destinationIata=POZ"
+                )
+            return f"https://www.wizzair.com/pl-pl/booking/select-flight/{dest_iata}/POZ/{date_in}/null/1/0/0/null"
 
         all_deals: List[dict] = []
         route_alt_counts: Dict[Tuple[str, str], int] = {}
@@ -281,7 +326,7 @@ class FlightEngine:
                 route_matches: List[dict] = []
                 for ob in outs:
                     out_label, out_wd = _format_date_pl(ob.date)
-                    if weekend_only and out_wd not in (3, 4, 5):
+                    if weekend_only and out_wd not in (4, 5):
                         continue
                     if dep_weekdays is not None and out_wd not in dep_weekdays:
                         continue
@@ -300,7 +345,12 @@ class FlightEngine:
                             "id": f"{air_name}:{iata}:{ob.date}:OW",
                             "mode": "oneway",
                             "airline": air_name,
+                            "is_mix": False,
+                            "outbound_airline": air_name,
+                            "inbound_airline": None,
                             "iata": iata,
+                            "outbound_iata": iata,
+                            "inbound_iata": None,
                             "city": meta.city,
                             "airport_name": meta.airport_name,
                             "country": meta.country,
@@ -330,12 +380,13 @@ class FlightEngine:
                             "deal_tier": _classify_deal(p_out, disc, "oneway"),
                             "is_fri_sat_micro": False,
                             "booking_url": booking_url,
+                            "return_booking_url": None,
                         }
                     )
 
                 route_alt_counts[key] = len(route_matches)
                 if per_route and route_matches:
-                    route_matches.sort(key=lambda d: (d["total_price"], d["outbound_date"]))
+                    route_matches.sort(key=_sort_key)
                     best = route_matches[0]
                     best["alternatives_count"] = len(route_matches)
                     all_deals.append(best)
@@ -355,7 +406,7 @@ class FlightEngine:
                 for ob in outs:
                     od = datetime.date.fromisoformat(ob.date)
                     out_label, out_wd = _format_date_pl(ob.date)
-                    if weekend_only and out_wd not in (3, 4, 5):  # Czw, Pt, Sob
+                    if (weekend_only or fri_sat_micro_only) and out_wd not in (4, 5):  # Pt, Sob
                         continue
                     if dep_weekdays is not None and out_wd not in dep_weekdays:
                         continue
@@ -367,22 +418,25 @@ class FlightEngine:
                         if ib is None:
                             continue
                         in_label, in_wd = _format_date_pl(ib.date)
-                        if weekend_only and in_wd not in (6, 0):  # Nd, Pon
+                        if (weekend_only or fri_sat_micro_only) and in_wd not in (6, 0):  # Nd, Pon
                             continue
                         p_in = _effective_price(ib, wdc)
                         total = round(p_out + p_in, 2)
                         if max_price is not None and total > max_price:
                             continue
-                        reg_total = round(ob.price_pln + ib.price_pln, 2)
-                        disc = round((1 - total / median_p) * 100) if (median_p and median_p > 0) else 0
-                        rt_dist = meta.distance_km * 2
-                        per_1000 = round(total / (rt_dist / 1000.0), 1) if rt_dist > 0 else None
-                        is_micro = bool(out_wd in (4, 5) and nights in (1, 2))
                         hours_in_city = _calc_hours_in_city(
                             ob.date, ob.departure_time, ob.arrival_time,
                             ib.date, ib.departure_time,
                             meta.distance_km, meta.country_code,
                         )
+                        if min_hours is not None and (hours_in_city is None or hours_in_city < min_hours):
+                            continue
+                        reg_total = round(ob.price_pln + ib.price_pln, 2)
+                        disc = round((1 - total / median_p) * 100) if (median_p and median_p > 0) else 0
+                        rt_dist = meta.distance_km * 2
+                        per_1000 = round(total / (rt_dist / 1000.0), 1) if rt_dist > 0 else None
+                        # Strict weekend rule: wylot Pt/Sob (4,5) -> powrót Nd/Pon (6,0), 1-3 noce
+                        is_micro = bool(out_wd in (4, 5) and in_wd in (6, 0) and 1 <= nights <= 3)
                         booking_url = (
                             build_ryanair_booking_url(iata, ob.date, ib.date)
                             if air_name == "Ryanair"
@@ -393,7 +447,12 @@ class FlightEngine:
                                 "id": f"{air_name}:{iata}:{ob.date}:{ib.date}",
                                 "mode": "roundtrip",
                                 "airline": air_name,
+                                "is_mix": False,
+                                "outbound_airline": air_name,
+                                "inbound_airline": air_name,
                                 "iata": iata,
+                                "outbound_iata": iata,
+                                "inbound_iata": iata,
                                 "city": meta.city,
                                 "airport_name": meta.airport_name,
                                 "country": meta.country,
@@ -423,26 +482,13 @@ class FlightEngine:
                                 "deal_tier": _classify_deal(total, disc, "roundtrip"),
                                 "is_fri_sat_micro": is_micro,
                                 "booking_url": booking_url,
+                                "return_booking_url": None,
                             }
                         )
 
                 route_alt_counts[key] = len(route_matches)
                 if per_route and route_matches:
-                    if sort in ("weekend_first", "one_night_first"):
-                        route_matches.sort(
-                            key=lambda d: (
-                                0 if (d["is_fri_sat_micro"] and d["nights"] == 1) else (1 if d["is_fri_sat_micro"] else 2),
-                                d["nights"] if d["nights"] is not None else 99,
-                                d["total_price"],
-                                d["outbound_date"],
-                            )
-                        )
-                    elif sort == "hours_desc":
-                        route_matches.sort(key=lambda d: (-(d["hours_in_city"] or 0), d["total_price"]))
-                    elif sort == "date":
-                        route_matches.sort(key=lambda d: (d["outbound_date"], d["total_price"]))
-                    else:
-                        route_matches.sort(key=lambda d: (d["total_price"], d["outbound_date"]))
+                    route_matches.sort(key=_sort_key)
                     best = route_matches[0]
                     best["alternatives_count"] = len(route_matches)
                     all_deals.append(best)
@@ -451,26 +497,132 @@ class FlightEngine:
                         item["alternatives_count"] = len(route_matches)
                         all_deals.append(item)
 
+        # Cross-airline Ryanair + Wizz Air Mix for overlapping metro cities (e.g. Londyn STN+LTN, Podgorica TGD, Tirana TIA)
+        if mode == "roundtrip" and airline == "all" and include_mix:
+            by_metro: Dict[str, List[Tuple[Tuple[str, str], RouteMeta]]] = {}
+            for key, meta in snap.routes.items():
+                if schengen_only and not meta.schengen:
+                    continue
+                metro = _metro_city(meta)
+                by_metro.setdefault(metro, []).append((key, meta))
+
+            for metro, items in by_metro.items():
+                if len({k[0] for k, _ in items}) < 2:
+                    continue
+                if q:
+                    hay = " ".join(f"{metro} {m.city} {m.country} {m.iata} mix ryanair wizz air" for _, m in items).lower()
+                    if q not in hay:
+                        continue
+
+                mix_matches: List[dict] = []
+                for (a1, i1), m1 in items:
+                    outs = [f for f in snap.calendars.get((a1, i1), {}).get("outbound", []) if f.date <= outbound_cutoff]
+                    if not outs:
+                        continue
+                    for (a2, i2), m2 in items:
+                        if a1 == a2:
+                            continue
+                        ins = snap.calendars.get((a2, i2), {}).get("inbound", [])
+                        if not ins:
+                            continue
+                        in_by_date = {datetime.date.fromisoformat(f.date): f for f in ins}
+                        med1 = snap.route_medians_rt.get((a1, i1))
+                        med2 = snap.route_medians_rt.get((a2, i2))
+                        meds = [m for m in (med1, med2) if m]
+                        median_p = round(sum(meds) / len(meds), 2) if meds else None
+
+                        for ob in outs:
+                            od = datetime.date.fromisoformat(ob.date)
+                            out_label, out_wd = _format_date_pl(ob.date)
+                            if (weekend_only or fri_sat_micro_only) and out_wd not in (4, 5):
+                                continue
+                            if dep_weekdays is not None and out_wd not in dep_weekdays:
+                                continue
+                            p_out = _effective_price(ob, wdc)
+
+                            for nights in range(min_days, max_days + 1):
+                                rd = od + datetime.timedelta(days=nights)
+                                ib = in_by_date.get(rd)
+                                if ib is None:
+                                    continue
+                                in_label, in_wd = _format_date_pl(ib.date)
+                                if (weekend_only or fri_sat_micro_only) and in_wd not in (6, 0):
+                                    continue
+                                p_in = _effective_price(ib, wdc)
+                                total = round(p_out + p_in, 2)
+                                if max_price is not None and total > max_price:
+                                    continue
+                                hours_in_city = _calc_hours_in_city(
+                                    ob.date, ob.departure_time, ob.arrival_time,
+                                    ib.date, ib.departure_time,
+                                    m1.distance_km, m1.country_code,
+                                )
+                                if min_hours is not None and (hours_in_city is None or hours_in_city < min_hours):
+                                    continue
+                                reg_total = round(ob.price_pln + ib.price_pln, 2)
+                                disc = round((1 - total / median_p) * 100) if (median_p and median_p > 0) else 0
+                                rt_dist = m1.distance_km + m2.distance_km
+                                per_1000 = round(total / (rt_dist / 1000.0), 1) if rt_dist > 0 else None
+                                is_micro = bool(out_wd in (4, 5) and in_wd in (6, 0) and 1 <= nights <= 3)
+                                out_url = build_ryanair_booking_url(i1, ob.date) if a1 == "Ryanair" else build_wizzair_booking_url(i1, ob.date)
+                                ret_url = _oneway_return_url(a2, i2, ib.date)
+                                pair_iata = i1 if i1 == i2 else f"{i1}/{i2}"
+                                mix_matches.append(
+                                    {
+                                        "id": f"MIX:{a1}:{i1}:{a2}:{i2}:{ob.date}:{ib.date}",
+                                        "mode": "roundtrip",
+                                        "airline": f"{a1} + {a2}",
+                                        "is_mix": True,
+                                        "outbound_airline": a1,
+                                        "inbound_airline": a2,
+                                        "iata": pair_iata,
+                                        "outbound_iata": i1,
+                                        "inbound_iata": i2,
+                                        "city": metro,
+                                        "airport_name": f"{m1.airport_name} / {m2.airport_name}",
+                                        "country": m1.country,
+                                        "country_code": m1.country_code,
+                                        "schengen": m1.schengen,
+                                        "distance_km": m1.distance_km,
+                                        "outbound_date": ob.date,
+                                        "outbound_label": out_label,
+                                        "outbound_weekday": out_wd,
+                                        "outbound_dep_time": ob.departure_time,
+                                        "outbound_arr_time": ob.arrival_time,
+                                        "outbound_price": round(p_out, 2),
+                                        "inbound_date": ib.date,
+                                        "inbound_label": in_label,
+                                        "inbound_weekday": in_wd,
+                                        "inbound_dep_time": ib.departure_time,
+                                        "inbound_arr_time": ib.arrival_time,
+                                        "inbound_price": round(p_in, 2),
+                                        "nights": nights,
+                                        "hours_in_city": hours_in_city,
+                                        "total_price": total,
+                                        "regular_price": reg_total,
+                                        "wdc_applied": bool(wdc and total < reg_total),
+                                        "median_price": median_p,
+                                        "discount_pct": disc,
+                                        "pln_per_1000km": per_1000,
+                                        "deal_tier": _classify_deal(total, disc, "roundtrip"),
+                                        "is_fri_sat_micro": is_micro,
+                                        "booking_url": out_url,
+                                        "return_booking_url": ret_url,
+                                    }
+                                )
+
+                if per_route and mix_matches:
+                    mix_matches.sort(key=_sort_key)
+                    best = mix_matches[0]
+                    best["alternatives_count"] = len(mix_matches)
+                    all_deals.append(best)
+                else:
+                    for item in mix_matches:
+                        item["alternatives_count"] = len(mix_matches)
+                        all_deals.append(item)
+
         # Sorting
-        if sort in ("weekend_first", "one_night_first"):
-            all_deals.sort(
-                key=lambda d: (
-                    0 if (d["is_fri_sat_micro"] and d["nights"] == 1) else (1 if d["is_fri_sat_micro"] else 2),
-                    d["nights"] if d["nights"] is not None else 99,
-                    d["total_price"],
-                    d["outbound_date"],
-                )
-            )
-        elif sort == "hours_desc":
-            all_deals.sort(key=lambda d: (-(d["hours_in_city"] or 0), d["total_price"]))
-        elif sort == "discount":
-            all_deals.sort(key=lambda d: (-d["discount_pct"], d["total_price"]))
-        elif sort == "per_km":
-            all_deals.sort(key=lambda d: (d["pln_per_1000km"] if d["pln_per_1000km"] is not None else 999999, d["total_price"]))
-        elif sort == "date":
-            all_deals.sort(key=lambda d: (d["outbound_date"], d["total_price"]))
-        else:
-            all_deals.sort(key=lambda d: (d["total_price"], d["outbound_date"]))
+        all_deals.sort(key=_sort_key)
 
         total_found = len(all_deals)
         top10 = [d["total_price"] for d in sorted(all_deals, key=lambda x: x["total_price"])[:10]]
@@ -514,7 +666,7 @@ class FlightEngine:
     ) -> Optional[dict]:
         if fri_sat_micro_only:
             min_days = 1
-            max_days = 2
+            max_days = 3
 
         snap = self.get_snapshot(months=months)
         iata = iata.upper()
@@ -564,9 +716,7 @@ class FlightEngine:
         for ob in cal["outbound"]:
             od = datetime.date.fromisoformat(ob.date)
             out_label, out_wd = _format_date_pl(ob.date)
-            if fri_sat_micro_only and out_wd not in (4, 5):
-                continue
-            if weekend_only and out_wd not in (3, 4, 5):
+            if (fri_sat_micro_only or weekend_only) and out_wd not in (4, 5):
                 continue
             p_out = _effective_price(ob, wdc)
             for nights in range(min_days, max_days + 1):
@@ -575,12 +725,12 @@ class FlightEngine:
                 if ib is None:
                     continue
                 in_label, in_wd = _format_date_pl(ib.date)
-                if weekend_only and not fri_sat_micro_only and in_wd not in (6, 0):
+                if (fri_sat_micro_only or weekend_only) and in_wd not in (6, 0):
                     continue
                 p_in = _effective_price(ib, wdc)
                 total = round(p_out + p_in, 2)
                 disc = round((1 - total / median_rt) * 100) if (median_rt and median_rt > 0) else 0
-                is_micro = bool(out_wd in (4, 5) and nights in (1, 2))
+                is_micro = bool(out_wd in (4, 5) and in_wd in (6, 0) and 1 <= nights <= 3)
                 hours_in_city = _calc_hours_in_city(
                     ob.date, ob.departure_time, ob.arrival_time,
                     ib.date, ib.departure_time,

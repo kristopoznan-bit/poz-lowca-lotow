@@ -1522,3 +1522,43 @@ html, body {
     grid-template-columns: 1fr;
   }
 }
+
+/* Mix Ryanair + Wizz Air badge & dual booking buttons */
+.airline-pill.is-mix {
+  background: #ecfeff;
+  color: #0e7490;
+  border: 1px solid #a5f3fc;
+}
+
+.btn-mix-ret {
+  background: var(--wzz-ink);
+  color: #ffffff;
+}
+
+.btn-mix-ret:hover {
+  background: #80004f;
+}
+
+.mix-btn-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mix-btn-group .btn-book {
+  padding: 7px 10px;
+  font-size: 12px;
+}
+
+.inline-select {
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}

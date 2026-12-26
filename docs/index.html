@@ -42,25 +42,24 @@
   <main class="container main-content">
     <!-- Quick presets -->
     <section class="presets-bar" aria-label="Szybkie scenariusze wyszukiwania">
-      <button type="button" class="preset-chip preset-highlight is-active" data-preset="frisat_micro" id="presetFriSatMicro">⚡ Pt/Sob · 1–2 noce</button>
-      <button type="button" class="preset-chip" data-preset="soonest3" id="presetSoonest3">🔥 Najbliższe 3 (maks. 3 noce)</button>
-      <button type="button" class="preset-chip" data-preset="under120" id="presetUnder120">💸 &lt; 120 zł / str. (1–3 noce)</button>
-      <button type="button" class="preset-chip" data-preset="citybreak" id="presetCitybreak">City break · 1–3 noce</button>
-      <button type="button" class="preset-chip" data-preset="weekend" id="presetWeekend">Weekend · 1–3 noce</button>
+      <button type="button" class="preset-chip preset-highlight is-active" data-preset="frisat_micro" id="presetFriSatMicro">⚡ Pt/Sob → Nd/Pn (1–3 noce)</button>
+      <button type="button" class="preset-chip" data-preset="soonest3" id="presetSoonest3">🔥 Najbliższe 3 weekendy</button>
+      <button type="button" class="preset-chip" data-preset="under120" id="presetUnder120">💸 &lt; 120 zł / str. (Pt/Sob → Nd/Pn)</button>
+      <button type="button" class="preset-chip" data-preset="citybreak" id="presetCitybreak">Dowolne dni · 1–3 noce</button>
       <button type="button" class="preset-chip" data-preset="vacation" id="presetVacation">Dłuższy · 4–7 nocy</button>
       <button type="button" class="preset-chip" data-preset="oneway" id="presetOneway">W jedną stronę</button>
     </section>
 
-    <!-- Spotlight: 3 soonest extreme flights (max 3 nights) -->
-    <section class="soonest-spotlight" id="soonestSpotlight" aria-label="Najbliższe 3 wyloty w ekstremalnie niskiej cenie (maks. 3 noce)">
+    <!-- Spotlight: 3 soonest extreme weekend trips -->
+    <section class="soonest-spotlight" id="soonestSpotlight" aria-label="Najbliższe 3 weekendowe wypady w ekstremalnej cenie">
       <div class="soonest-head">
         <div class="soonest-title-wrap">
           <h2 class="soonest-title">🔥 Najbliższe 3 weekendowe wypady w ekstremalnej cenie</h2>
-          <span class="soonest-sub">Maks. 3 noce · od najbliższej daty · kliknij, aby podejrzeć kalendarz lub zarezerwować</span>
+          <span class="soonest-sub">Wylot Pt/Sob → powrót Nd/Pn (maks. 3 noce) · Ryanair + Wizz Air + Mix</span>
         </div>
         <div class="soonest-toggle" role="group" aria-label="Zakres najbliższych 3 wylotów">
-          <button type="button" class="soonest-toggle-btn is-active" data-soonest-mode="all" id="soonestModeAll">Wszystkie (1–3 noce)</button>
-          <button type="button" class="soonest-toggle-btn" data-soonest-mode="micro" id="soonestModeMicro">Tylko Pt/Sob (1–2 noce)</button>
+          <button type="button" class="soonest-toggle-btn is-active" data-soonest-mode="micro" id="soonestModeMicro">Pt/Sob → Nd/Pn</button>
+          <button type="button" class="soonest-toggle-btn" data-soonest-mode="all" id="soonestModeAll">Dowolne dni (1–3 noce)</button>
         </div>
       </div>
       <div class="soonest-grid" id="soonestGrid">
@@ -94,7 +93,7 @@
           <div class="range-pair">
             <input type="number" id="minDaysInput" min="1" max="21" value="1" aria-label="Minimalna liczba nocy" />
             <span class="range-sep">–</span>
-            <input type="number" id="maxDaysInput" min="1" max="30" value="2" aria-label="Maksymalna liczba nocy" />
+            <input type="number" id="maxDaysInput" min="1" max="30" value="3" aria-label="Maksymalna liczba nocy" />
           </div>
         </div>
 
@@ -128,21 +127,21 @@
       <div class="filter-secondary">
         <div class="search-box">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input type="search" id="queryInput" placeholder="Filtruj miasto, kraj lub kod IATA (np. Włochy, BGY, Londyn)…" autocomplete="off" />
+          <input type="search" id="queryInput" placeholder="Filtruj miasto, kraj, Mix lub IATA (np. Londyn, Mix, BGY)…" autocomplete="off" />
         </div>
 
         <div class="toggle-group">
-          <label class="toggle-check toggle-hot" title="Wylot w piątek lub sobotę, powrót kolejnego dnia (1 noc) lub 2 dni później (2 noce)">
-            <input type="checkbox" id="friSatMicroCheck" />
-            <span>⚡ Pt/Sob (1–2 noce)</span>
+          <label class="toggle-check toggle-hot" title="Wylot w piątek lub sobotę, powrót w niedzielę lub poniedziałek (1–3 noce)">
+            <input type="checkbox" id="friSatMicroCheck" checked />
+            <span>⚡ Pt/Sob → Nd/Pn</span>
+          </label>
+          <label class="toggle-check" title="Łącz wylot jedną linią (np. Ryanair) z powrotem drugą (np. Wizz Air)">
+            <input type="checkbox" id="mixCheck" checked />
+            <span>Łącz RYR + WZZ</span>
           </label>
           <label class="toggle-check" title="Każdy odcinek lotu poniżej 120 zł w 1 stronę">
             <input type="checkbox" id="under120Check" />
             <span>&lt; 120 zł / str.</span>
-          </label>
-          <label class="toggle-check">
-            <input type="checkbox" id="weekendCheck" />
-            <span>Tylko weekendy</span>
           </label>
           <label class="toggle-check" title="Pokaż ceny członkowskie Wizz Discount Club dla lotów Wizz Air">
             <input type="checkbox" id="wdcCheck" />
@@ -152,6 +151,12 @@
             <input type="checkbox" id="schengenCheck" />
             <span>Schengen</span>
           </label>
+          <select id="minHoursSelect" class="inline-select" title="Odrzuć wyjazdy z małą liczbą godzin w mieście" aria-label="Minimalna liczba godzin w mieście">
+            <option value="0" selected>Godziny: wszystkie</option>
+            <option value="16">Min. 16h w mieście</option>
+            <option value="24">Min. 24h w mieście</option>
+            <option value="36">Min. 36h w mieście</option>
+          </select>
         </div>
       </div>
     </section>

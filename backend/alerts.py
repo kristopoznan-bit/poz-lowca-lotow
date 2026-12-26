@@ -170,9 +170,10 @@ def build_alert_digest(
         mode="roundtrip",
         months=cfg.months,
         min_days=1,
-        max_days=2,
+        max_days=3,
         max_price=rt_cap_micro,
         airline=cfg.airline,
+        include_mix=True,
         wdc=cfg.wdc,
         fri_sat_micro_only=True,
         schengen_only=cfg.schengen_only,
@@ -189,6 +190,7 @@ def build_alert_digest(
         max_days=cfg.other_max_days,
         max_price=rt_cap_other,
         airline=cfg.airline,
+        include_mix=True,
         wdc=cfg.wdc,
         schengen_only=cfg.schengen_only,
         sort="price",
@@ -252,9 +254,9 @@ def build_alert_digest(
     if micro_deals:
         top = micro_deals[0]
         rest = len(micro_deals) - 1
-        rest_str = f" i {rest} innych szybkich weekendów" if rest > 0 else ""
+        rest_str = f" i {rest} innych weekendów" if rest > 0 else ""
         subject = (
-            f"⚡ POZ < {_fmt_pln(max_ow)}/str: Pt/Sob (1-2 noce) od {_fmt_pln(top['total_price'])} "
+            f"⚡ POZ < {_fmt_pln(max_ow)}/str: Pt/Sob → Nd/Pn od {_fmt_pln(top['total_price'])} "
             f"({top['city']}){rest_str}"
         )
     elif other_deals:
@@ -299,9 +301,11 @@ def build_alert_digest(
 
 
 def _render_deal_row_html(deal: dict, *, highlight_micro: bool) -> str:
+    is_mix = bool(deal.get("is_mix"))
     is_ryr = deal["airline"] == "Ryanair"
-    air_bg = "#edf3fc" if is_ryr else "#fceef7"
-    air_fg = "#073590" if is_ryr else "#a20064"
+    air_bg = "#eef2ff" if is_mix else ("#edf3fc" if is_ryr else "#fceef7")
+    air_fg = "#3730a3" if is_mix else ("#073590" if is_ryr else "#a20064")
+    air_label = f"MIX · {deal['airline']}" if is_mix else deal["airline"]
     wdc_tag = (
         '<span style="display:inline-block;margin-left:4px;padding:2px 6px;border-radius:4px;'
         'background:#f3f4f6;color:#374151;font-size:10px;font-weight:700;">WDC</span>'
@@ -332,12 +336,15 @@ def _render_deal_row_html(deal: dict, *, highlight_micro: bool) -> str:
         else (_fmt_nights(nights) if highlight_micro else _fmt_nights_short(nights))
     )
 
+    out_air_note = f" ({deal['outbound_airline']})" if is_mix else ""
+    in_air_note = f" ({deal['inbound_airline']})" if is_mix else ""
+
     return_html = (
         ""
         if is_oneway
         else f"""
         <div style="font-size:13px;color:#111822;line-height:1.45;margin-top:2px;">
-          <strong>Powrót:</strong> {_esc(deal['inbound_label'])} <span style="color:#526071;font-family:monospace;font-size:12px;">{_esc(in_time)}</span>
+          <strong>Powrót{_esc(in_air_note)}:</strong> {_esc(deal['inbound_label'])} <span style="color:#526071;font-family:monospace;font-size:12px;">{_esc(in_time)}</span>
         </div>
         """
     )
@@ -376,6 +383,14 @@ def _render_deal_row_html(deal: dict, *, highlight_micro: bool) -> str:
             f'font-size:15px;font-weight:800;vertical-align:middle;">{h_int}h w mieście</span>'
         )
 
+    if is_mix and deal.get("return_booking_url"):
+        buttons_html = (
+            f'<a href="{_esc(deal["booking_url"])}" target="_blank" style="display:inline-block;padding:5px 9px;border-radius:6px;background:#0c4fb3;color:#ffffff;font-size:11px;font-weight:700;text-decoration:none;margin-right:4px;">Wylot ↗</a>'
+            f'<a href="{_esc(deal["return_booking_url"])}" target="_blank" style="display:inline-block;padding:5px 9px;border-radius:6px;background:#a20064;color:#ffffff;font-size:11px;font-weight:700;text-decoration:none;">Powrót ↗</a>'
+        )
+    else:
+        buttons_html = f'<a href="{_esc(deal["booking_url"])}" target="_blank" style="display:inline-block;padding:6px 12px;border-radius:7px;background:#0c4fb3;color:#ffffff;font-size:12px;font-weight:700;text-decoration:none;">Rezerwuj ↗</a>'
+
     return f"""
     <tr style="background:{row_bg};">
       <td style="padding:12px 14px;border-bottom:1px solid #e6e8e3;vertical-align:top;">
@@ -383,13 +398,13 @@ def _render_deal_row_html(deal: dict, *, highlight_micro: bool) -> str:
           <a href="{_esc(deal['booking_url'])}" target="_blank" style="color:#111822;text-decoration:none;">{_esc(deal['city'])}</a> <span style="font-family:monospace;font-size:12px;font-weight:600;color:#64748b;">POZ {arrow} {_esc(deal['iata'])}</span>
         </div>
         <div style="margin-top:5px;">
-          <span style="display:inline-block;padding:2px 7px;border-radius:5px;background:{air_bg};color:{air_fg};font-size:11px;font-weight:700;">{_esc(deal['airline'])}</span>{wdc_tag}
+          <span style="display:inline-block;padding:2px 7px;border-radius:5px;background:{air_bg};color:{air_fg};font-size:11px;font-weight:700;">{_esc(air_label)}</span>{wdc_tag}
           <span style="font-size:12px;color:#526071;margin-left:6px;">{_esc(deal['country'])}</span>
         </div>
       </td>
       <td style="padding:12px 14px;border-bottom:1px solid #e6e8e3;vertical-align:top;">
         <div style="font-size:13px;color:#111822;line-height:1.45;">
-          <strong>Wylot:</strong> {_esc(deal['outbound_label'])} <span style="color:#526071;font-family:monospace;font-size:12px;">{_esc(out_time)}</span>
+          <strong>Wylot{_esc(out_air_note)}:</strong> {_esc(deal['outbound_label'])} <span style="color:#526071;font-family:monospace;font-size:12px;">{_esc(out_time)}</span>
         </div>
         {return_html}
         <div style="margin-top:6px;">
@@ -400,9 +415,7 @@ def _render_deal_row_html(deal: dict, *, highlight_micro: bool) -> str:
         <div style="font-family:monospace;font-size:18px;font-weight:800;color:{price_color};">{_esc(_fmt_pln(deal['total_price']))}</div>
         <div style="font-size:11px;color:#64748b;font-family:monospace;">{_esc(price_sub)}</div>
         {discount_html}
-        <div style="margin-top:7px;">
-          <a href="{_esc(deal['booking_url'])}" target="_blank" style="display:inline-block;padding:6px 12px;border-radius:7px;background:#0c4fb3;color:#ffffff;font-size:12px;font-weight:700;text-decoration:none;">Rezerwuj ↗</a>
-        </div>
+        <div style="margin-top:7px;">{buttons_html}</div>
       </td>
     </tr>
     """
@@ -425,10 +438,10 @@ def _render_email_html(
         <div style="margin:20px 0 24px;border:2px solid #d9531e;border-radius:14px;overflow:hidden;background:#ffffff;">
           <div style="background:#c44112;color:#ffffff;padding:14px 18px;">
             <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;opacity:0.9;">
-              ⚡ Wyróżnione okazje weekendowe · każdy odcinek &lt; {_esc(ow_limit_str)}
+              ⚡ Wyróżnione weekendy (Ryanair + Wizz Air + Mix) · każdy odcinek &lt; {_esc(ow_limit_str)}
             </div>
             <div style="font-size:18px;font-weight:800;margin-top:3px;">
-              Wylot w Piątek lub Sobotę · powrót kolejnego dnia albo 2 dni później
+              Wylot w Piątek lub Sobotę · powrót w Niedzielę lub Poniedziałek (1–3 noce)
             </div>
           </div>
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
