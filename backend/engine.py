@@ -57,6 +57,65 @@ def _format_date_pl(iso_date: str) -> Tuple[str, int]:
     return label, wd
 
 
+_COUNTRY_TZ_OFFSET_VS_PL: Dict[str, float] = {
+    "GB": -1.0, "IE": -1.0, "PT": -1.0, "IS": -1.0,
+    "GR": 1.0, "BG": 1.0, "RO": 1.0, "CY": 1.0, "FI": 1.0, "EE": 1.0, "LV": 1.0, "LT": 1.0,
+    "TR": 2.0, "GE": 3.0, "AE": 3.0,
+}
+
+
+def _parse_hhmm(hhmm: str) -> Optional[Tuple[int, int]]:
+    if not hhmm or ":" not in hhmm:
+        return None
+    try:
+        h, m = hhmm.split(":", 1)
+        return int(h), int(m)
+    except Exception:
+        return None
+
+
+def _calc_hours_in_city(
+    outbound_date: str,
+    outbound_dep_time: str,
+    outbound_arr_time: str,
+    inbound_date: str,
+    inbound_dep_time: str,
+    distance_km: int = 0,
+    country_code: str = "",
+) -> Optional[float]:
+    """Compute exact hours spent at destination (local arrival -> local return departure)."""
+    in_hm = _parse_hhmm(inbound_dep_time)
+    if not in_hm:
+        return None
+
+    out_d = datetime.date.fromisoformat(outbound_date)
+    in_d = datetime.date.fromisoformat(inbound_date)
+    in_dt = datetime.datetime(in_d.year, in_d.month, in_d.day, in_hm[0], in_hm[1])
+
+    arr_hm = _parse_hhmm(outbound_arr_time)
+    dep_hm = _parse_hhmm(outbound_dep_time)
+
+    if arr_hm:
+        arr_d = out_d
+        # Handle flights landing after midnight (e.g. 23:15 -> 00:55)
+        if dep_hm and (arr_hm[0] * 60 + arr_hm[1]) < (dep_hm[0] * 60 + dep_hm[1]) - 90:
+            arr_d = out_d + datetime.timedelta(days=1)
+        arr_dt = datetime.datetime(arr_d.year, arr_d.month, arr_d.day, arr_hm[0], arr_hm[1])
+    elif dep_hm:
+        # Wizz Air timetable exposes departure times only: estimate local arrival using distance & timezone
+        flight_h = 0.45 + (distance_km / 760.0 if distance_km > 0 else 1.8)
+        tz_delta = _COUNTRY_TZ_OFFSET_VS_PL.get((country_code or "").upper(), 0.0)
+        dep_dt = datetime.datetime(out_d.year, out_d.month, out_d.day, dep_hm[0], dep_hm[1])
+        arr_dt = dep_dt + datetime.timedelta(hours=flight_h + tz_delta)
+    else:
+        return None
+
+    diff_h = (in_dt - arr_dt).total_seconds() / 3600.0
+    if diff_h <= 0:
+        return None
+    return round(diff_h, 1)
+
+
 def _classify_deal(total_pln: float, discount_pct: float, mode: str) -> str:
     if mode == "oneway":
         if total_pln <= 85 or (total_pln <= 130 and discount_pct >= 35):
@@ -261,6 +320,7 @@ class FlightEngine:
                             "inbound_arr_time": "",
                             "inbound_price": None,
                             "nights": None,
+                            "hours_in_city": None,
                             "total_price": round(p_out, 2),
                             "regular_price": round(ob.price_pln, 2),
                             "wdc_applied": bool(wdc and ob.price_wdc_pln is not None and ob.price_wdc_pln < ob.price_pln),
@@ -318,6 +378,11 @@ class FlightEngine:
                         rt_dist = meta.distance_km * 2
                         per_1000 = round(total / (rt_dist / 1000.0), 1) if rt_dist > 0 else None
                         is_micro = bool(out_wd in (4, 5) and nights in (1, 2))
+                        hours_in_city = _calc_hours_in_city(
+                            ob.date, ob.departure_time, ob.arrival_time,
+                            ib.date, ib.departure_time,
+                            meta.distance_km, meta.country_code,
+                        )
                         booking_url = (
                             build_ryanair_booking_url(iata, ob.date, ib.date)
                             if air_name == "Ryanair"
@@ -348,6 +413,7 @@ class FlightEngine:
                                 "inbound_arr_time": ib.arrival_time,
                                 "inbound_price": round(p_in, 2),
                                 "nights": nights,
+                                "hours_in_city": hours_in_city,
                                 "total_price": total,
                                 "regular_price": reg_total,
                                 "wdc_applied": bool(wdc and total < reg_total),
@@ -371,6 +437,10 @@ class FlightEngine:
                                 d["outbound_date"],
                             )
                         )
+                    elif sort == "hours_desc":
+                        route_matches.sort(key=lambda d: (-(d["hours_in_city"] or 0), d["total_price"]))
+                    elif sort == "date":
+                        route_matches.sort(key=lambda d: (d["outbound_date"], d["total_price"]))
                     else:
                         route_matches.sort(key=lambda d: (d["total_price"], d["outbound_date"]))
                     best = route_matches[0]
@@ -391,6 +461,8 @@ class FlightEngine:
                     d["outbound_date"],
                 )
             )
+        elif sort == "hours_desc":
+            all_deals.sort(key=lambda d: (-(d["hours_in_city"] or 0), d["total_price"]))
         elif sort == "discount":
             all_deals.sort(key=lambda d: (-d["discount_pct"], d["total_price"]))
         elif sort == "per_km":
@@ -509,6 +581,11 @@ class FlightEngine:
                 total = round(p_out + p_in, 2)
                 disc = round((1 - total / median_rt) * 100) if (median_rt and median_rt > 0) else 0
                 is_micro = bool(out_wd in (4, 5) and nights in (1, 2))
+                hours_in_city = _calc_hours_in_city(
+                    ob.date, ob.departure_time, ob.arrival_time,
+                    ib.date, ib.departure_time,
+                    meta.distance_km, meta.country_code,
+                )
                 booking_url = (
                     build_ryanair_booking_url(iata, ob.date, ib.date)
                     if meta.airline == "Ryanair"
@@ -527,6 +604,7 @@ class FlightEngine:
                         "inbound_arr_time": ib.arrival_time,
                         "inbound_price": round(p_in, 2),
                         "nights": nights,
+                        "hours_in_city": hours_in_city,
                         "total_price": total,
                         "discount_pct": disc,
                         "deal_tier": _classify_deal(total, disc, "roundtrip"),

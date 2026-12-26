@@ -125,7 +125,7 @@ def get_deals(
     dep_weekdays: Optional[str] = Query(None),
     schengen_only: bool = Query(False),
     query: str = Query(""),
-    sort: str = Query("price", pattern="^(price|weekend_first|one_night_first|discount|per_km|date)$"),
+    sort: str = Query("price", pattern="^(price|weekend_first|one_night_first|hours_desc|discount|per_km|date)$"),
     per_route: bool = Query(True),
     force_refresh: bool = Query(False),
     limit: int = Query(250, ge=1, le=600),
@@ -194,7 +194,7 @@ def export_csv(
     dep_weekdays: Optional[str] = Query(None),
     schengen_only: bool = Query(False),
     query: str = Query(""),
-    sort: str = Query("price", pattern="^(price|weekend_first|one_night_first|discount|per_km|date)$"),
+    sort: str = Query("price", pattern="^(price|weekend_first|one_night_first|hours_desc|discount|per_km|date)$"),
     per_route: bool = Query(True),
 ) -> StreamingResponse:
     if max_days < min_days:

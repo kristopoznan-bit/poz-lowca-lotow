@@ -356,6 +356,26 @@ def _render_deal_row_html(deal: dict, *, highlight_micro: bool) -> str:
     price_color = "#c44112" if (highlight_micro or deal.get("deal_tier") == "extreme") else "#111822"
     row_bg = "#fff7f2" if (highlight_micro and is_one_night) else ("#fffcfa" if highlight_micro else "#ffffff")
 
+    hours_val = deal.get("hours_in_city")
+    hours_html = ""
+    if hours_val is not None:
+        h_int = int(round(float(hours_val)))
+        if h_int >= 44:
+            h_fg, h_bg, h_bd = "#991b1b", "#fee2e2", "#f87171"
+        elif h_int >= 32:
+            h_fg, h_bg, h_bd = "#dc2626", "#fef2f2", "#fca5a5"
+        elif h_int >= 22:
+            h_fg, h_bg, h_bd = "#ea580c", "#fff3eb", "#fdba74"
+        elif h_int >= 14:
+            h_fg, h_bg, h_bd = "#b45309", "#fffbeb", "#fcd34d"
+        else:
+            h_fg, h_bg, h_bd = "#64748b", "#f1f5f9", "#cbd5e1"
+        hours_html = (
+            f'<span style="display:inline-block;margin-left:6px;padding:3px 9px;border-radius:8px;'
+            f'background:{h_bg};border:1px solid {h_bd};color:{h_fg};font-family:monospace;'
+            f'font-size:15px;font-weight:800;vertical-align:middle;">{h_int}h w mieście</span>'
+        )
+
     return f"""
     <tr style="background:{row_bg};">
       <td style="padding:12px 14px;border-bottom:1px solid #e6e8e3;vertical-align:top;">
@@ -372,8 +392,8 @@ def _render_deal_row_html(deal: dict, *, highlight_micro: bool) -> str:
           <strong>Wylot:</strong> {_esc(deal['outbound_label'])} <span style="color:#526071;font-family:monospace;font-size:12px;">{_esc(out_time)}</span>
         </div>
         {return_html}
-        <div style="margin-top:5px;">
-          <span style="display:inline-block;padding:2px 8px;border-radius:999px;background:{nights_badge_bg};color:{nights_badge_fg};font-size:11px;font-weight:700;">{_esc(nights_label)}</span>
+        <div style="margin-top:6px;">
+          <span style="display:inline-block;padding:3px 8px;border-radius:999px;background:{nights_badge_bg};color:{nights_badge_fg};font-size:11px;font-weight:700;vertical-align:middle;">{_esc(nights_label)}</span>{hours_html}
         </div>
       </td>
       <td style="padding:12px 14px;border-bottom:1px solid #e6e8e3;vertical-align:middle;text-align:right;white-space:nowrap;">

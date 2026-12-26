@@ -5,6 +5,11 @@
   const WEEKDAY_PL = ["Pon", "Wt", "Śr", "Czw", "Pt", "Sob", "Nd"];
   const MONTH_PL = ["", "sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
   const REPO_URL = "https://github.com/kristopoznan-bit/poz-lowca-lotow";
+  const COUNTRY_TZ_OFFSET = {
+    GB: -1, IE: -1, PT: -1, IS: -1,
+    GR: 1, BG: 1, RO: 1, CY: 1, FI: 1, EE: 1, LV: 1, LT: 1,
+    TR: 2, GE: 3, AE: 3,
+  };
 
   const state = {
     snapshot: null,
@@ -18,11 +23,14 @@
     weekendOnly: false,
     friSatMicroOnly: true,
     under120Only: false,
+    extremeOnly: false,
+    limitOverride: null,
     schengenOnly: false,
     query: "",
     sort: "one_night_first",
     view: "per_route",
     activePreset: "frisat_micro",
+    soonestMode: "all", // "all" | "micro"
     deals: [],
     meta: null,
     savedMap: loadSavedDeals(),
@@ -32,6 +40,9 @@
     statusDot: document.getElementById("statusDot"),
     statusText: document.getElementById("statusText"),
     openAlertsBtn: document.getElementById("openAlertsBtn"),
+    soonestGrid: document.getElementById("soonestGrid"),
+    soonestModeAll: document.getElementById("soonestModeAll"),
+    soonestModeMicro: document.getElementById("soonestModeMicro"),
     modeSelect: document.getElementById("modeSelect"),
     monthsSelect: document.getElementById("monthsSelect"),
     daysField: document.getElementById("daysField"),
@@ -67,6 +78,7 @@
     alertsCloseBtn: document.getElementById("alertsCloseBtn"),
     alertsDrawerBody: document.getElementById("alertsDrawerBody"),
     presetChips: Array.from(document.querySelectorAll(".preset-chip")),
+    sortPills: Array.from(document.querySelectorAll(".sort-pill")),
   };
 
   function loadSavedDeals() {
@@ -132,15 +144,107 @@
     return dt.toISOString().slice(0, 10);
   }
 
+  function daysUntil(iso) {
+    const now = new Date();
+    const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    const targetUtc = parseIsoDate(iso).getTime();
+    return Math.max(0, Math.round((targetUtc - todayUtc) / 86400000));
+  }
+
+  function formatDaysUntil(iso) {
+    const d = daysUntil(iso);
+    if (d === 0) return "dziś";
+    if (d === 1) return "jutro";
+    return `za ${d} dni`;
+  }
+
   function getWeekdayMon0(iso) {
-    const js = parseIsoDate(iso).getUTCDay(); // 0=Sun..6=Sat
-    return (js + 6) % 7; // 0=Mon..6=Sun
+    const js = parseIsoDate(iso).getUTCDay();
+    return (js + 6) % 7;
   }
 
   function formatDatePl(iso) {
     const wd = getWeekdayMon0(iso);
     const [, m, d] = iso.split("-").map(Number);
     return { label: `${WEEKDAY_PL[wd]} ${d} ${MONTH_PL[m]}`, weekday: wd };
+  }
+
+  function parseHHMM(hhmm) {
+    if (!hhmm || !hhmm.includes(":")) return null;
+    const [h, m] = hhmm.split(":").map(Number);
+    if (Number.isNaN(h) || Number.isNaN(m)) return null;
+    return h * 60 + m;
+  }
+
+  function calcHoursInCity(outDate, outDep, outArr, inDate, inDep, distanceKm, countryCode) {
+    const inMin = parseHHMM(inDep);
+    if (inMin === null) return null;
+
+    const outDayMs = parseIsoDate(outDate).getTime();
+    const inDayMs = parseIsoDate(inDate).getTime();
+    const inMs = inDayMs + inMin * 60000;
+
+    const arrMin = parseHHMM(outArr);
+    const depMin = parseHHMM(outDep);
+    let arrMs;
+
+    if (arrMin !== null) {
+      let arrDayMs = outDayMs;
+      // Handle landing past midnight (e.g. 23:15 -> 00:55)
+      if (depMin !== null && arrMin < depMin - 90) {
+        arrDayMs += 86400000;
+      }
+      arrMs = arrDayMs + arrMin * 60000;
+    } else if (depMin !== null) {
+      const flightH = 0.45 + (distanceKm > 0 ? distanceKm / 760 : 1.8);
+      const tzDelta = COUNTRY_TZ_OFFSET[(countryCode || "").toUpperCase()] || 0;
+      arrMs = outDayMs + depMin * 60000 + (flightH + tzDelta) * 3600000;
+    } else {
+      return null;
+    }
+
+    const diffH = (inMs - arrMs) / 3600000;
+    if (diffH <= 0) return null;
+    return Math.round(diffH * 10) / 10;
+  }
+
+  /**
+   * Dynamic redness ramp: the more hours spent in the city, the redder the number!
+   * Ranges smoothly from cool slate (<12h) -> warm amber (15-22h) -> vivid orange-red (24-34h) -> intense red (40-60h+).
+   */
+  function hoursColorVars(hours) {
+    if (hours == null) return "";
+    const h = Number(hours);
+    if (h < 13) {
+      return "--h-color:#64748b;--h-bg:#f1f5f9;--h-border:#cbd5e1;";
+    }
+    // t in [0..1] from 13h to 52h
+    const t = Math.max(0, Math.min(1, (h - 13) / 39));
+    // Hue slides smoothly from 38 deg (amber) down to 0 deg (pure crimson red)
+    const hue = Math.round(38 * (1 - t));
+    const sat = Math.round(74 + 16 * t); // 74% -> 90%
+    const light = Math.round(44 - 8 * t); // 44% -> 36% (richer & darker crimson as hours climb)
+    const bgLight = Math.round(97 - 5 * t); // 97% -> 92%
+    const bdLight = Math.round(82 - 14 * t); // 82% -> 68%
+    return `--h-color:hsl(${hue} ${sat}% ${light}%);--h-bg:hsl(${hue} ${Math.min(100, sat + 5)}% ${bgLight}%);--h-border:hsl(${hue} ${sat}% ${bdLight}%);`;
+  }
+
+  function renderHoursBadge(hours, compact = false) {
+    if (hours == null) return "";
+    const rounded = Math.round(hours);
+    const exactLabel = `${hours.toLocaleString("pl-PL", { maximumFractionDigits: 1 })} godz. na miejscu`;
+    return `
+      <div class="hours-badge ${compact ? "is-compact" : ""}" style="${hoursColorVars(hours)}" title="${esc(exactLabel)}">
+        <span class="hours-badge-num">${rounded}h</span>
+        <span class="hours-badge-label">w mieście</span>
+      </div>
+    `;
+  }
+
+  function renderHoursInline(hours) {
+    if (hours == null) return "";
+    const rounded = Math.round(hours);
+    return `<span class="hours-inline-pill" style="${hoursColorVars(hours)}" title="${hours} godz. w mieście">${rounded}h w mieście</span>`;
   }
 
   function buildBookingUrl(airline, iata, dateOut, dateIn) {
@@ -170,7 +274,6 @@
   }
 
   function effPrice(fareArr, wdc) {
-    // [date, dep_time, arr_time, price_pln, price_wdc_pln]
     return wdc && fareArr[4] != null ? fareArr[4] : fareArr[3];
   }
 
@@ -186,6 +289,7 @@
     const maxPriceRaw = opts.maxPrice !== undefined ? opts.maxPrice : state.maxPrice;
     const maxPrice = maxPriceRaw !== "" && maxPriceRaw !== null && Number(maxPriceRaw) > 0 ? Number(maxPriceRaw) : null;
     const under120Only = opts.under120Only ?? state.under120Only;
+    const extremeOnly = opts.extremeOnly ?? state.extremeOnly;
     const airline = opts.airline ?? state.airline;
     const wdc = opts.wdc ?? state.wdc;
     const weekendOnly = friSatMicroOnly ? false : (opts.weekendOnly ?? state.weekendOnly);
@@ -193,10 +297,22 @@
     const query = (opts.query ?? state.query).trim().toLowerCase();
     const sort = opts.sort ?? state.sort;
     const perRoute = opts.perRoute !== undefined ? opts.perRoute : state.view !== "all_dates";
+    const limit = opts.limit ?? state.limitOverride ?? 300;
 
     const todayIso = new Date().toISOString().slice(0, 10);
     const baseStart = snap.start_date > todayIso ? snap.start_date : todayIso;
     const cutoffIso = addDaysIso(baseStart, months * 31);
+
+    const cmpOneNightFirst = (a, b) => {
+      const rankA = a.is_fri_sat_micro && a.nights === 1 ? 0 : a.is_fri_sat_micro ? 1 : 2;
+      const rankB = b.is_fri_sat_micro && b.nights === 1 ? 0 : b.is_fri_sat_micro ? 1 : 2;
+      return (
+        rankA - rankB ||
+        (a.nights ?? 99) - (b.nights ?? 99) ||
+        a.total_price - b.total_price ||
+        a.outbound_date.localeCompare(b.outbound_date)
+      );
+    };
 
     const allDeals = [];
 
@@ -221,6 +337,8 @@
           if (under120Only && pOut >= 120) continue;
           if (maxPrice !== null && pOut > maxPrice) continue;
           const disc = med && med > 0 ? Math.round((1 - pOut / med) * 100) : 0;
+          const tier = classifyDeal(pOut, disc, "oneway");
+          if (extremeOnly && tier !== "extreme") continue;
           const per1000 = r.distance_km > 0 ? Math.round((pOut / (r.distance_km / 1000)) * 10) / 10 : null;
           routeMatches.push({
             id: `${r.airline}:${r.iata}:${ob[0]}:OW`,
@@ -244,19 +362,24 @@
             inbound_arr_time: "",
             inbound_price: null,
             nights: null,
+            hours_in_city: null,
             total_price: pOut,
             regular_price: ob[3],
             wdc_applied: Boolean(wdc && ob[4] != null && ob[4] < ob[3]),
             median_price: med,
             discount_pct: disc,
             pln_per_1000km: per1000,
-            deal_tier: classifyDeal(pOut, disc, "oneway"),
+            deal_tier: tier,
             is_fri_sat_micro: false,
             booking_url: buildBookingUrl(r.airline, r.iata, ob[0], null),
           });
         }
         if (perRoute && routeMatches.length) {
-          routeMatches.sort((a, b) => a.total_price - b.total_price || a.outbound_date.localeCompare(b.outbound_date));
+          if (sort === "date") {
+            routeMatches.sort((a, b) => a.outbound_date.localeCompare(b.outbound_date) || a.total_price - b.total_price);
+          } else {
+            routeMatches.sort((a, b) => a.total_price - b.total_price || a.outbound_date.localeCompare(b.outbound_date));
+          }
           const best = routeMatches[0];
           best.alternatives_count = routeMatches.length;
           allDeals.push(best);
@@ -292,9 +415,12 @@
             if (maxPrice !== null && total > maxPrice) continue;
             const regTotal = Math.round((ob[3] + ib[3]) * 100) / 100;
             const disc = med && med > 0 ? Math.round((1 - total / med) * 100) : 0;
+            const tier = classifyDeal(total, disc, "roundtrip");
+            if (extremeOnly && tier !== "extreme") continue;
             const rtDist = r.distance_km * 2;
             const per1000 = rtDist > 0 ? Math.round((total / (rtDist / 1000)) * 10) / 10 : null;
             const isMicro = (outWd === 4 || outWd === 5) && (nights === 1 || nights === 2);
+            const hoursInCity = calcHoursInCity(ob[0], ob[1], ob[2], ib[0], ib[1], r.distance_km, r.country_code);
 
             routeMatches.push({
               id: `${r.airline}:${r.iata}:${ob[0]}:${ib[0]}`,
@@ -319,33 +445,27 @@
               inbound_arr_time: ib[2],
               inbound_price: pIn,
               nights,
+              hours_in_city: hoursInCity,
               total_price: total,
               regular_price: regTotal,
               wdc_applied: Boolean(wdc && total < regTotal),
               median_price: med,
               discount_pct: disc,
               pln_per_1000km: per1000,
-              deal_tier: classifyDeal(total, disc, "roundtrip"),
+              deal_tier: tier,
               is_fri_sat_micro: isMicro,
               booking_url: buildBookingUrl(r.airline, r.iata, ob[0], ib[0]),
             });
           }
         }
 
-        const cmpOneNightFirst = (a, b) => {
-          const rankA = a.is_fri_sat_micro && a.nights === 1 ? 0 : a.is_fri_sat_micro ? 1 : 2;
-          const rankB = b.is_fri_sat_micro && b.nights === 1 ? 0 : b.is_fri_sat_micro ? 1 : 2;
-          return (
-            rankA - rankB ||
-            (a.nights ?? 99) - (b.nights ?? 99) ||
-            a.total_price - b.total_price ||
-            a.outbound_date.localeCompare(b.outbound_date)
-          );
-        };
-
         if (perRoute && routeMatches.length) {
           if (sort === "weekend_first" || sort === "one_night_first") {
             routeMatches.sort(cmpOneNightFirst);
+          } else if (sort === "hours_desc") {
+            routeMatches.sort((a, b) => (b.hours_in_city ?? 0) - (a.hours_in_city ?? 0) || a.total_price - b.total_price);
+          } else if (sort === "date") {
+            routeMatches.sort((a, b) => a.outbound_date.localeCompare(b.outbound_date) || a.total_price - b.total_price);
           } else {
             routeMatches.sort((a, b) => a.total_price - b.total_price || a.outbound_date.localeCompare(b.outbound_date));
           }
@@ -362,16 +482,9 @@
     }
 
     if (sort === "weekend_first" || sort === "one_night_first") {
-      allDeals.sort((a, b) => {
-        const rankA = a.is_fri_sat_micro && a.nights === 1 ? 0 : a.is_fri_sat_micro ? 1 : 2;
-        const rankB = b.is_fri_sat_micro && b.nights === 1 ? 0 : b.is_fri_sat_micro ? 1 : 2;
-        return (
-          rankA - rankB ||
-          (a.nights ?? 99) - (b.nights ?? 99) ||
-          a.total_price - b.total_price ||
-          a.outbound_date.localeCompare(b.outbound_date)
-        );
-      });
+      allDeals.sort(cmpOneNightFirst);
+    } else if (sort === "hours_desc") {
+      allDeals.sort((a, b) => (b.hours_in_city ?? 0) - (a.hours_in_city ?? 0) || a.total_price - b.total_price);
     } else if (sort === "discount") {
       allDeals.sort((a, b) => b.discount_pct - a.discount_pct || a.total_price - b.total_price);
     } else if (sort === "per_km") {
@@ -395,8 +508,73 @@
         cheapest_price: sortedByPrice.length ? sortedByPrice[0].total_price : null,
         avg_top10_price: top10.length ? Math.round((top10.reduce((s, x) => s + x, 0) / top10.length) * 100) / 100 : null,
       },
-      deals: allDeals.slice(0, 300),
+      deals: allDeals.slice(0, limit),
     };
+  }
+
+  function renderSoonest3() {
+    if (!state.snapshot || !el.soonestGrid) return;
+    const isMicro = state.soonestMode === "micro";
+    el.soonestModeAll.classList.toggle("is-active", !isMicro);
+    el.soonestModeMicro.classList.toggle("is-active", isMicro);
+
+    const res = computeDeals({
+      mode: "roundtrip",
+      months: 4,
+      minDays: isMicro ? 1 : 1,
+      maxDays: isMicro ? 2 : 5,
+      friSatMicroOnly: isMicro,
+      under120Only: false,
+      extremeOnly: true,
+      maxPrice: 185,
+      airline: state.airline,
+      wdc: state.wdc,
+      schengenOnly: state.schengenOnly,
+      query: "",
+      sort: "date",
+      perRoute: true,
+      limit: 3,
+    });
+
+    const top3 = res.deals;
+    if (!top3.length) {
+      el.soonestGrid.innerHTML = `<div class="empty-sub">Brak ekstremalnych wylotów w tym trybie.</div>`;
+      return;
+    }
+
+    el.soonestGrid.innerHTML = top3
+      .map((d) => {
+        const isRyr = d.airline === "Ryanair";
+        const microTag = d.is_fri_sat_micro
+          ? `<span class="micro-badge" style="font-size:10px;padding:1px 6px;">⚡ Pt/Sob</span>`
+          : "";
+        return `
+          <article class="soonest-card" data-airline="${esc(d.airline)}" data-iata="${esc(d.iata)}">
+            <div class="soonest-card-top">
+              <div>
+                <span class="soonest-date-pill">📅 ${esc(d.outbound_label)} · ${esc(formatDaysUntil(d.outbound_date))}</span>
+                <div class="soonest-city">${esc(d.city)} <span class="dest-iata">${esc(d.iata)}</span></div>
+                <div class="soonest-dates-line">
+                  ${esc(d.outbound_label)} → ${esc(d.inbound_label)} · ${formatNights(d.nights)}
+                </div>
+                <div class="dest-meta" style="margin-top:5px;">
+                  ${microTag}
+                  <span class="airline-pill ${isRyr ? "is-ryr" : "is-wzz"}">${esc(d.airline)}</span>
+                </div>
+              </div>
+              ${renderHoursBadge(d.hours_in_city, true)}
+            </div>
+            <div class="soonest-card-foot">
+              <div>
+                <div class="soonest-price">${formatPln(d.total_price)}</div>
+                <div style="font-size:11px;color:var(--ink-muted);" class="mono">${formatPln(d.outbound_price)} + ${formatPln(d.inbound_price)}</div>
+              </div>
+              <a href="${esc(d.booking_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-book" data-action="book">Rezerwuj ↗</a>
+            </div>
+          </article>
+        `;
+      })
+      .join("");
   }
 
   function syncControlsFromState() {
@@ -418,6 +596,9 @@
     el.presetChips.forEach((chip) => {
       chip.classList.toggle("is-active", chip.dataset.preset === state.activePreset);
     });
+    el.sortPills.forEach((pill) => {
+      pill.classList.toggle("is-active", pill.dataset.sort === state.sort);
+    });
 
     el.tabPerRoute.classList.toggle("is-active", state.view === "per_route");
     el.tabAllDates.classList.toggle("is-active", state.view === "all_dates");
@@ -431,6 +612,9 @@
     state.activePreset = name;
     state.friSatMicroOnly = false;
     state.under120Only = false;
+    state.extremeOnly = false;
+    state.limitOverride = null;
+
     if (name === "frisat_micro") {
       state.mode = "roundtrip";
       state.minDays = 1;
@@ -439,13 +623,16 @@
       state.weekendOnly = false;
       state.friSatMicroOnly = true;
       state.sort = "one_night_first";
-    } else if (name === "citybreak") {
+    } else if (name === "soonest3") {
       state.mode = "roundtrip";
-      state.minDays = 2;
+      state.minDays = 1;
       state.maxDays = 5;
-      state.maxPrice = "";
+      state.maxPrice = "185";
       state.weekendOnly = false;
-      state.sort = "price";
+      state.extremeOnly = true;
+      state.limitOverride = 3;
+      state.sort = "date";
+      state.view = "per_route";
     } else if (name === "under120") {
       state.mode = "roundtrip";
       state.minDays = 1;
@@ -454,6 +641,13 @@
       state.weekendOnly = false;
       state.under120Only = true;
       state.sort = "one_night_first";
+    } else if (name === "citybreak") {
+      state.mode = "roundtrip";
+      state.minDays = 2;
+      state.maxDays = 5;
+      state.maxPrice = "";
+      state.weekendOnly = false;
+      state.sort = "price";
     } else if (name === "weekend") {
       state.mode = "roundtrip";
       state.minDays = 2;
@@ -488,6 +682,7 @@
 
   function recomputeAndRender() {
     if (!state.snapshot) return;
+    renderSoonest3();
     if (state.view !== "saved") {
       const res = computeDeals();
       state.meta = res.meta;
@@ -512,7 +707,9 @@
       const shown = list.length;
       const total = state.meta.total_matches;
       el.resultsCaption.textContent =
-        shown === total
+        state.limitOverride === 3
+          ? `Najbliższe ${shown} ekstremalne wyloty (z ${total})`
+          : shown === total
           ? `Znaleziono ${total} ${state.view === "per_route" ? "kierunków" : "kombinacji"}`
           : `Wyświetlono ${shown} z ${total} kombinacji`;
     }
@@ -521,7 +718,7 @@
       const msg =
         state.view === "saved"
           ? { title: "Brak obserwowanych okazji", sub: "Kliknij gwiazdkę ★ przy wybranym locie, aby dodać go do swojej listy." }
-          : { title: "Brak lotów spełniających te kryteria", sub: "Spróbuj zwiększyć limit ceny, rozszerzyć zakres miesięcy lub wyłączyć filtr weekendowy." };
+          : { title: "Brak lotów spełniających te kryteria", sub: "Spróbuj zwiększyć limit ceny, rozszerzyć zakres miesięcy lub zmienić filtry." };
       el.dealsContainer.innerHTML = `<div class="empty-state"><p class="empty-title">${msg.title}</p><p class="empty-sub">${msg.sub}</p></div>`;
       return;
     }
@@ -569,10 +766,13 @@
               </div>
               ${returnLegHtml}
               <div class="itinerary-foot">
-                ${d.nights != null ? `<span>${formatNights(d.nights)}</span>` : `<span>Lot w jedną stronę</span>`}
-                ${d.median_price ? `<span>· Mediana trasy: ${formatPln(d.median_price)}</span>` : ""}
+                ${d.nights != null ? `<span>${formatNights(d.nights)} · ${formatDaysUntil(d.outbound_date)}</span>` : `<span>Lot w jedną stronę · ${formatDaysUntil(d.outbound_date)}</span>`}
+                ${d.median_price ? `<span>· Mediana: ${formatPln(d.median_price)}</span>` : ""}
                 ${altsHtml}
               </div>
+            </div>
+            <div class="deal-hours-col">
+              ${renderHoursBadge(d.hours_in_city, false)}
             </div>
             <div class="deal-pricing">
               <div class="price-block">
@@ -643,7 +843,9 @@
       airline: r.airline,
       query: r.iata,
       perRoute: false,
-      sort: "weekend_first",
+      extremeOnly: false,
+      limit: 400,
+      sort: state.sort === "date" ? "date" : "one_night_first",
     });
     const combos = combosRes.deals.filter((d) => d.iata === r.iata && d.airline === r.airline).slice(0, 24);
 
@@ -660,6 +862,7 @@
               <div class="combo-dates">
                 ${c.is_fri_sat_micro ? `<span class="micro-badge" style="margin-right:6px;">⚡ Pt/Sob</span>` : ""}
                 ${esc(c.outbound_label)} → ${esc(c.inbound_label)} · ${formatNights(c.nights)}
+                ${renderHoursInline(c.hours_in_city)}
               </div>
               <div class="combo-sub mono">
                 Tam: ${formatPln(c.outbound_price)} ${c.outbound_dep_time ? `(${c.outbound_dep_time})` : ""} ·
@@ -690,7 +893,7 @@
         </div>
       </div>
       <div>
-        <h3 class="drawer-section-title">Najtańsze terminy (Pt/Sob wyróżnione u góry)</h3>
+        <h3 class="drawer-section-title">Najtańsze terminy (1 nocleg u góry)</h3>
         <div class="combo-list">${combosHtml}</div>
       </div>
     `;
@@ -703,8 +906,8 @@
   }
 
   function openAlertsDrawer() {
-    const micro = computeDeals({ mode: "roundtrip", friSatMicroOnly: true, under120Only: true, perRoute: true, sort: "one_night_first", query: "", airline: "all", maxPrice: "" }).deals.slice(0, 15);
-    const other = computeDeals({ mode: "roundtrip", minDays: 2, maxDays: 5, friSatMicroOnly: false, under120Only: true, perRoute: true, sort: "price", query: "", airline: "all", maxPrice: "" }).deals
+    const micro = computeDeals({ mode: "roundtrip", friSatMicroOnly: true, under120Only: true, extremeOnly: false, perRoute: true, sort: "one_night_first", query: "", airline: "all", maxPrice: "", limit: 30 }).deals.slice(0, 15);
+    const other = computeDeals({ mode: "roundtrip", minDays: 2, maxDays: 5, friSatMicroOnly: false, under120Only: true, extremeOnly: false, perRoute: true, sort: "price", query: "", airline: "all", maxPrice: "", limit: 30 }).deals
       .filter((d) => !d.is_fri_sat_micro)
       .slice(0, 10);
 
@@ -714,7 +917,10 @@
             (d) => `
           <div class="combo-row">
             <div>
-              <div class="combo-dates"><span class="micro-badge" style="margin-right:6px;">⚡ Pt/Sob</span>${esc(d.city)} (${esc(d.iata)}) · ${formatNights(d.nights)}</div>
+              <div class="combo-dates">
+                <span class="micro-badge" style="margin-right:6px;">⚡ ${formatNights(d.nights)}</span>${esc(d.city)} (${esc(d.iata)})
+                ${renderHoursInline(d.hours_in_city)}
+              </div>
               <div class="combo-sub mono">${esc(d.outbound_label)} (${formatPln(d.outbound_price)}) → ${esc(d.inbound_label)} (${formatPln(d.inbound_price)}) · ${esc(d.airline)}</div>
             </div>
             <div class="combo-right">
@@ -728,7 +934,7 @@
 
     el.alertsDrawerBody.innerHTML = `
       <div class="alerts-note">
-        <strong>Reguła alertów Gmail:</strong> workflow <strong>GitHub Actions</strong> co 3 godziny skanuje wszystkie 47 tras z Poznania i wysyła maila na <strong>kristopoznan@gmail.com</strong> <strong>tylko wtedy, gdy cena biletu spadnie poniżej 120 zł w 1 stronę</strong> — z osobną, wyróżnioną sekcją dla wylotów w <strong>piątek/sobotę (powrót +1 lub +2 dni)</strong>.
+        <strong>Reguła alertów Gmail:</strong> workflow <strong>GitHub Actions</strong> co 3 godziny skanuje wszystkie 47 tras z Poznania i wysyła maila na <strong>kristopoznan@gmail.com</strong> <strong>tylko wtedy, gdy cena biletu spadnie poniżej 120 zł w 1 stronę</strong> — na samej górze z <strong>1 noclegiem od najniższej ceny</strong> i liczbą godzin w mieście.
       </div>
       <div class="alerts-form">
         <div style="font-size:13.5px;font-weight:700;color:var(--ink);">Aktywacja automatycznej wysyłki z GitHub Actions (1 minuta):</div>
@@ -743,7 +949,7 @@
         </div>
       </div>
       <div>
-        <h3 class="drawer-section-title">⚡ Aktualnie kwalifikujące się Pt/Sob (1–2 noce, &lt; 120 zł/str.): ${micro.length}</h3>
+        <h3 class="drawer-section-title">⚡ Aktualnie kwalifikujące się Pt/Sob (1 noc najpierw, &lt; 120 zł/str.): ${micro.length}</h3>
         <div class="combo-list">${microRows}</div>
       </div>
       <div class="empty-sub">Ponadto ${other.length} kierunków w pozostałe dni tygodnia (2–5 nocy) ma oba odcinki poniżej 120 zł.</div>
@@ -758,8 +964,8 @@
 
   function exportCsv() {
     const list = state.view === "saved" ? Object.values(state.savedMap) : state.deals;
-    const header = ["Linia", "Miasto", "Kraj", "IATA", "Pt/Sob 1-2 noce", "Wylot", "Powrót", "Noce", "Cena łączna (PLN)", "Wylot (PLN)", "Powrót (PLN)", "Link"];
-    const rows = [header, ...list.map((d) => [d.airline, d.city, d.country, d.iata, d.is_fri_sat_micro ? "TAK" : "", d.outbound_date, d.inbound_date || "", d.nights ?? "", d.total_price, d.outbound_price, d.inbound_price ?? "", d.booking_url])];
+    const header = ["Linia", "Miasto", "Kraj", "IATA", "Pt/Sob 1-2 noce", "Wylot", "Powrót", "Noce", "Godziny w mieście", "Cena łączna (PLN)", "Wylot (PLN)", "Powrót (PLN)", "Link"];
+    const rows = [header, ...list.map((d) => [d.airline, d.city, d.country, d.iata, d.is_fri_sat_micro ? "TAK" : "", d.outbound_date, d.inbound_date || "", d.nights ?? "", d.hours_in_city ?? "", d.total_price, d.outbound_price, d.inbound_price ?? "", d.booking_url])];
     const csv = "\uFEFF" + rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(";")).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -775,8 +981,27 @@
   /* Events */
   el.presetChips.forEach((chip) => chip.addEventListener("click", () => applyPreset(chip.dataset.preset)));
 
+  el.sortPills.forEach((pill) => {
+    pill.addEventListener("click", () => {
+      state.sort = pill.dataset.sort;
+      syncControlsFromState();
+      recomputeAndRender();
+    });
+  });
+
+  el.soonestModeAll.addEventListener("click", () => { state.soonestMode = "all"; renderSoonest3(); });
+  el.soonestModeMicro.addEventListener("click", () => { state.soonestMode = "micro"; renderSoonest3(); });
+
+  el.soonestGrid.addEventListener("click", (ev) => {
+    if (ev.target.closest('[data-action="book"]')) return;
+    const card = ev.target.closest(".soonest-card");
+    if (card) openRouteDetail(card.dataset.airline, card.dataset.iata);
+  });
+
   function onFilterChange() {
     state.activePreset = "";
+    state.extremeOnly = false;
+    state.limitOverride = null;
     state.mode = el.modeSelect.value;
     state.months = Number(el.monthsSelect.value) || 3;
     state.minDays = Math.max(1, Number(el.minDaysInput.value) || 1);

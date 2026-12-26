@@ -43,11 +43,29 @@
     <!-- Quick presets -->
     <section class="presets-bar" aria-label="Szybkie scenariusze wyszukiwania">
       <button type="button" class="preset-chip preset-highlight is-active" data-preset="frisat_micro" id="presetFriSatMicro">⚡ Pt/Sob · 1–2 noce</button>
-      <button type="button" class="preset-chip" data-preset="under120" id="presetUnder120">🔥 &lt; 120 zł / stronę</button>
+      <button type="button" class="preset-chip" data-preset="soonest3" id="presetSoonest3">🔥 Najbliższe 3 ekstremalne</button>
+      <button type="button" class="preset-chip" data-preset="under120" id="presetUnder120">💸 &lt; 120 zł / stronę</button>
       <button type="button" class="preset-chip" data-preset="citybreak" id="presetCitybreak">City break · 2–5 dni</button>
       <button type="button" class="preset-chip" data-preset="weekend" id="presetWeekend">Weekend · Czw/Pt → Nd/Pn</button>
       <button type="button" class="preset-chip" data-preset="vacation" id="presetVacation">Dłuższy wyjazd · 6–10 dni</button>
-      <button type="button" class="preset-chip" data-preset="oneway" id="presetOneway">W jedną stronę („gdziekolwiek”)</button>
+      <button type="button" class="preset-chip" data-preset="oneway" id="presetOneway">W jedną stronę</button>
+    </section>
+
+    <!-- Spotlight: 3 soonest extreme flights -->
+    <section class="soonest-spotlight" id="soonestSpotlight" aria-label="Najbliższe 3 wyloty w ekstremalnie niskiej cenie">
+      <div class="soonest-head">
+        <div class="soonest-title-wrap">
+          <h2 class="soonest-title">🔥 Najbliższe 3 wyloty w ekstremalnej cenie</h2>
+          <span class="soonest-sub">Posortowane od najbliższej daty · kliknij, aby podejrzeć kalendarz lub zarezerwować</span>
+        </div>
+        <div class="soonest-toggle" role="group" aria-label="Zakres najbliższych 3 wylotów">
+          <button type="button" class="soonest-toggle-btn is-active" data-soonest-mode="all" id="soonestModeAll">Wszystkie ekstremalne</button>
+          <button type="button" class="soonest-toggle-btn" data-soonest-mode="micro" id="soonestModeMicro">Tylko Pt/Sob (1–2 noce)</button>
+        </div>
+      </div>
+      <div class="soonest-grid" id="soonestGrid">
+        <!-- Populated from snapshot.json -->
+      </div>
     </section>
 
     <!-- Main filter bar -->
@@ -98,10 +116,11 @@
           <label for="sortSelect">Sortowanie</label>
           <select id="sortSelect">
             <option value="one_night_first" selected>1 noc najpierw, potem najtańsze</option>
+            <option value="date">Data wylotu (od najbliższej)</option>
+            <option value="hours_desc">Najwięcej godzin w mieście</option>
             <option value="price">Najniższa cena (wszystkie)</option>
             <option value="discount">Największy rabat vs mediana</option>
             <option value="per_km">Najtaniej za 1000 km</option>
-            <option value="date">Najwcześniejszy wylot</option>
           </select>
         </div>
       </div>
@@ -159,6 +178,15 @@
         <strong class="metric-value mono" id="metricAvgTop10">—</strong>
       </div>
     </section>
+
+    <!-- Quick 1-click sort pills -->
+    <div class="quick-sort-bar" aria-label="Szybkie sortowanie">
+      <span class="quick-sort-label">Sortuj:</span>
+      <button type="button" class="sort-pill is-active" data-sort="one_night_first">1 noc + najtaniej</button>
+      <button type="button" class="sort-pill" data-sort="date">📅 Data wylotu ↑</button>
+      <button type="button" class="sort-pill" data-sort="hours_desc">🕒 Najwięcej godzin ↓</button>
+      <button type="button" class="sort-pill" data-sort="price">💸 Najniższa cena</button>
+    </div>
 
     <!-- Toolbar above results -->
     <div class="results-toolbar">
