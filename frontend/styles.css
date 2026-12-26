@@ -1582,8 +1582,11 @@ html, body {
   cursor: pointer;
 }
 
-/* Mobile polish: unstick large topbar so content has full viewport height on phones */
+/* Mobile polish: unstick large topbar and prevent any card horizontal overflow on phones */
 @media (max-width: 640px) {
+  .container {
+    padding: 0 12px;
+  }
   .topbar {
     position: static;
   }
@@ -1595,8 +1598,35 @@ html, body {
   .brand-sub {
     display: none;
   }
+  .deal-row {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 14px;
+    gap: 10px;
+  }
+  .deal-row > * {
+    min-width: 0;
+  }
+  .leg-line {
+    flex-wrap: wrap;
+    gap: 3px 8px;
+    font-size: 12.5px;
+  }
+  .leg-dir {
+    width: auto;
+  }
+  .leg-date {
+    min-width: auto;
+  }
+  .itinerary-foot {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
   .deal-hours-col {
     display: flex;
     justify-content: flex-start;
+  }
+  .deal-pricing {
+    flex-wrap: wrap;
+    gap: 10px;
   }
 }
