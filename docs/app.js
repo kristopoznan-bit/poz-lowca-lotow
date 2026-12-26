@@ -521,8 +521,8 @@
     const res = computeDeals({
       mode: "roundtrip",
       months: 4,
-      minDays: isMicro ? 1 : 1,
-      maxDays: isMicro ? 2 : 5,
+      minDays: 1,
+      maxDays: isMicro ? 2 : 3,
       friSatMicroOnly: isMicro,
       under120Only: false,
       extremeOnly: true,
@@ -538,7 +538,7 @@
 
     const top3 = res.deals;
     if (!top3.length) {
-      el.soonestGrid.innerHTML = `<div class="empty-sub">Brak ekstremalnych wylotów w tym trybie.</div>`;
+      el.soonestGrid.innerHTML = `<div class="empty-sub">Brak ekstremalnych wylotów (maks. 3 noce) w tym trybie.</div>`;
       return;
     }
 
@@ -626,7 +626,7 @@
     } else if (name === "soonest3") {
       state.mode = "roundtrip";
       state.minDays = 1;
-      state.maxDays = 5;
+      state.maxDays = 3;
       state.maxPrice = "185";
       state.weekendOnly = false;
       state.extremeOnly = true;
@@ -636,29 +636,29 @@
     } else if (name === "under120") {
       state.mode = "roundtrip";
       state.minDays = 1;
-      state.maxDays = 5;
+      state.maxDays = 3;
       state.maxPrice = "";
       state.weekendOnly = false;
       state.under120Only = true;
       state.sort = "one_night_first";
     } else if (name === "citybreak") {
       state.mode = "roundtrip";
-      state.minDays = 2;
-      state.maxDays = 5;
+      state.minDays = 1;
+      state.maxDays = 3;
       state.maxPrice = "";
       state.weekendOnly = false;
-      state.sort = "price";
+      state.sort = "one_night_first";
     } else if (name === "weekend") {
       state.mode = "roundtrip";
-      state.minDays = 2;
-      state.maxDays = 4;
+      state.minDays = 1;
+      state.maxDays = 3;
       state.maxPrice = "";
       state.weekendOnly = true;
       state.sort = "one_night_first";
     } else if (name === "vacation") {
       state.mode = "roundtrip";
-      state.minDays = 6;
-      state.maxDays = 10;
+      state.minDays = 4;
+      state.maxDays = 7;
       state.maxPrice = "";
       state.weekendOnly = false;
       state.sort = "price";
@@ -907,7 +907,7 @@
 
   function openAlertsDrawer() {
     const micro = computeDeals({ mode: "roundtrip", friSatMicroOnly: true, under120Only: true, extremeOnly: false, perRoute: true, sort: "one_night_first", query: "", airline: "all", maxPrice: "", limit: 30 }).deals.slice(0, 15);
-    const other = computeDeals({ mode: "roundtrip", minDays: 2, maxDays: 5, friSatMicroOnly: false, under120Only: true, extremeOnly: false, perRoute: true, sort: "price", query: "", airline: "all", maxPrice: "", limit: 30 }).deals
+    const other = computeDeals({ mode: "roundtrip", minDays: 1, maxDays: 3, friSatMicroOnly: false, under120Only: true, extremeOnly: false, perRoute: true, sort: "one_night_first", query: "", airline: "all", maxPrice: "", limit: 30 }).deals
       .filter((d) => !d.is_fri_sat_micro)
       .slice(0, 10);
 
@@ -952,7 +952,7 @@
         <h3 class="drawer-section-title">⚡ Aktualnie kwalifikujące się Pt/Sob (1 noc najpierw, &lt; 120 zł/str.): ${micro.length}</h3>
         <div class="combo-list">${microRows}</div>
       </div>
-      <div class="empty-sub">Ponadto ${other.length} kierunków w pozostałe dni tygodnia (2–5 nocy) ma oba odcinki poniżej 120 zł.</div>
+      <div class="empty-sub">Ponadto ${other.length} kierunków w pozostałe dni tygodnia (1–3 noce) ma oba odcinki poniżej 120 zł.</div>
     `;
 
     el.routeDrawer.classList.remove("is-open");

@@ -31,9 +31,9 @@ class AlertConfig:
     months: int = 3
     max_one_way_price: float = 120.0   # Wysyłaj TYLKO jeśli cena < 120 zł w 1 stronę!
     max_price_micro: float = 239.99    # Pt/Sob -> +1 lub +2 dni (każdy odcinek < max_one_way_price)
-    max_price_other: float = 239.99    # Pozostałe okazje 2-5 nocy (każdy odcinek < max_one_way_price)
-    other_min_days: int = 2
-    other_max_days: int = 5
+    max_price_other: float = 239.99    # Pozostałe okazje 1-3 noce (każdy odcinek < max_one_way_price)
+    other_min_days: int = 1
+    other_max_days: int = 3
     airline: str = "all"
     wdc: bool = False
     schengen_only: bool = False

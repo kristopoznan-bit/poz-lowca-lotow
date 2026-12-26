@@ -46,8 +46,8 @@ class AlertConfigPayload(BaseModel):
     max_one_way_price: float = Field(120.0, ge=20, le=5000)
     max_price_micro: float = Field(239.99, ge=20, le=5000)
     max_price_other: float = Field(239.99, ge=20, le=5000)
-    other_min_days: int = Field(2, ge=1, le=21)
-    other_max_days: int = Field(5, ge=1, le=30)
+    other_min_days: int = Field(1, ge=1, le=21)
+    other_max_days: int = Field(3, ge=1, le=30)
     airline: str = "all"
     wdc: bool = False
     schengen_only: bool = False
