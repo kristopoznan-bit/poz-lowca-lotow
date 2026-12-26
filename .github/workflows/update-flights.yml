@@ -1,0 +1,94 @@
+name: Aktualizuj loty z Poznania i wyślij alerty (< 120 zł)
+
+on:
+  schedule:
+    # Co 3 godziny (00:15, 03:15, 06:15, 09:15, 12:15, 15:15, 18:15, 21:15 UTC)
+    - cron: "15 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      force_alert:
+        description: "Wyślij raport nawet jeśli oferty były już wcześniej wysłane"
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "docs/data/snapshot.json"
+      - "alerts_state.json"
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "poz-pages-and-scan"
+  cancel-in-progress: false
+
+jobs:
+  scan-and-alert:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Skanuj Ryanair i Wizz Air z Poznania (POZ)
+        run: python3 scripts/build_snapshot.py --months 4
+
+      - name: Wyślij alert Gmail (tylko gdy cena < 120 zł w 1 stronę)
+        env:
+          POZ_SMTP_USER: ${{ secrets.POZ_SMTP_USER }}
+          POZ_SMTP_APP_PASSWORD: ${{ secrets.POZ_SMTP_APP_PASSWORD }}
+          POZ_ALERT_RECIPIENT: ${{ secrets.POZ_ALERT_RECIPIENT }}
+          FORCE_ALERT: ${{ github.event.inputs.force_alert }}
+        run: |
+          if [ -n "$POZ_SMTP_USER" ] && [ -n "$POZ_SMTP_APP_PASSWORD" ]; then
+            TO_ADDR="${POZ_ALERT_RECIPIENT:-$POZ_SMTP_USER}"
+            if [ "$FORCE_ALERT" = "true" ]; then
+              python3 send_alert.py --to "$TO_ADDR" --max-one-way 120 --send
+            else
+              python3 send_alert.py --to "$TO_ADDR" --max-one-way 120 --only-new --send
+            fi
+          else
+            echo "Pominięto wysyłkę e-mail: dodaj sekrety POZ_SMTP_USER i POZ_SMTP_APP_PASSWORD w Settings -> Secrets and variables -> Actions."
+          fi
+
+      - name: Zapisz zaktualizowany snapshot i stan alertów
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data/snapshot.json
+          if [ -f alerts_state.json ]; then
+            git add alerts_state.json
+          fi
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: aktualizuj skan lotów z POZ ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+            git push
+          else
+            echo "Brak zmian do zapisania."
+          fi
+
+      - name: Przygotuj artefakt GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+  deploy:
+    needs: scan-and-alert
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Wdróż panel na GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

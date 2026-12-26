@@ -1,0 +1,687 @@
+"""Gmail alert builder, HTML digest renderer, delivery (Gmail CLI + SMTP), and background scheduler."""
+
+from __future__ import annotations
+
+import datetime
+import html as html_lib
+import json
+import os
+import shutil
+import smtplib
+import subprocess
+import tempfile
+import threading
+import time
+from dataclasses import asdict, dataclass
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
+
+from .engine import engine
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+CONFIG_PATH = BASE_DIR / "alerts_config.json"
+STATE_PATH = BASE_DIR / "alerts_state.json"
+
+
+@dataclass
+class AlertConfig:
+    recipient: str = "kristopoznan@gmail.com"
+    months: int = 3
+    max_one_way_price: float = 120.0   # Wysyłaj TYLKO jeśli cena < 120 zł w 1 stronę!
+    max_price_micro: float = 239.99    # Pt/Sob -> +1 lub +2 dni (każdy odcinek < max_one_way_price)
+    max_price_other: float = 239.99    # Pozostałe okazje 2-5 nocy (każdy odcinek < max_one_way_price)
+    other_min_days: int = 2
+    other_max_days: int = 5
+    airline: str = "all"
+    wdc: bool = False
+    schengen_only: bool = False
+    per_route_micro: bool = True       # Najlepsza data Pt/Sob na każdy kierunek
+    max_micro_items: int = 15
+    max_other_items: int = 12
+    max_oneway_items: int = 10
+    only_new_deals: bool = False       # Przy auto-monitorze pomijaj już wysłane
+    auto_enabled: bool = False
+    interval_hours: int = 12
+
+
+def load_config() -> AlertConfig:
+    if CONFIG_PATH.exists():
+        try:
+            raw = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+            valid = {k: v for k, v in raw.items() if k in AlertConfig.__dataclass_fields__}
+            return AlertConfig(**valid)
+        except Exception:
+            pass
+    return AlertConfig()
+
+
+def save_config(cfg: AlertConfig) -> AlertConfig:
+    CONFIG_PATH.write_text(
+        json.dumps(asdict(cfg), indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return cfg
+
+
+def load_state() -> dict:
+    if STATE_PATH.exists():
+        try:
+            return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {
+        "last_sent_at": None,
+        "last_auto_check_at": None,
+        "sent_deals": {},  # deal_id -> last_price_pln
+        "total_emails_sent": 0,
+    }
+
+
+def save_state(state: dict) -> None:
+    STATE_PATH.write_text(
+        json.dumps(state, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+
+def detect_delivery_channel() -> dict:
+    """Report which Gmail delivery backend is currently ready."""
+    gmail_bin = shutil.which("gmail")
+    if gmail_bin:
+        return {
+            "channel": "gmail_cli",
+            "ready": True,
+            "label": "Połączony plugin Gmail (CLI)",
+        }
+    smtp_user = os.environ.get("POZ_SMTP_USER", "")
+    smtp_pass = os.environ.get("POZ_SMTP_APP_PASSWORD", "")
+    if smtp_user and smtp_pass:
+        return {
+            "channel": "smtp",
+            "ready": True,
+            "label": f"Gmail SMTP ({smtp_user})",
+        }
+    return {
+        "channel": "none",
+        "ready": False,
+        "label": "Brak konfiguracji (ustaw POZ_SMTP_USER i POZ_SMTP_APP_PASSWORD lub połącz Gmail CLI)",
+    }
+
+
+def _fmt_pln(val: float) -> str:
+    has_frac = abs(val - round(val)) >= 0.01
+    if has_frac:
+        return f"{val:,.2f} zł".replace(",", " ").replace(".", ",")
+    return f"{int(round(val)):,} zł".replace(",", " ")
+
+
+def _fmt_nights(n: int) -> str:
+    if n == 1:
+        return "1 noc (powrót następnego dnia)"
+    if n == 2:
+        return "2 noce (powrót za 2 dni)"
+    if 3 <= n <= 4:
+        return f"{n} noce"
+    return f"{n} nocy"
+
+
+def _fmt_nights_short(n: int) -> str:
+    if n == 1:
+        return "1 noc"
+    if 2 <= n <= 4:
+        return f"{n} noce"
+    return f"{n} nocy"
+
+
+def _esc(val: object) -> str:
+    return html_lib.escape(str(val or ""))
+
+
+def _is_new_or_cheaper(deal: dict, sent_map: Dict[str, float]) -> bool:
+    prev = sent_map.get(deal["id"])
+    if prev is None:
+        return True
+    return deal["total_price"] <= prev - 10.0
+
+
+def _under_one_way_cap(deal: dict, max_ow: float) -> bool:
+    """Strict rule: every flight leg must be strictly below max_one_way_price (e.g. < 120 zł)."""
+    ob = deal.get("outbound_price")
+    ib = deal.get("inbound_price")
+    if deal.get("mode") == "oneway":
+        return ob is not None and float(ob) < max_ow
+    return ob is not None and ib is not None and float(ob) < max_ow and float(ib) < max_ow
+
+
+def build_alert_digest(
+    cfg: AlertConfig,
+    *,
+    force_refresh: bool = False,
+    respect_only_new: bool = False,
+) -> dict:
+    """Scan live deals strictly below max_one_way_price (< 120 zł/leg) and build HTML digest."""
+    max_ow = float(cfg.max_one_way_price)
+    rt_cap_micro = min(float(cfg.max_price_micro), max_ow * 2)
+    rt_cap_other = min(float(cfg.max_price_other), max_ow * 2)
+
+    micro_res = engine.search_deals(
+        mode="roundtrip",
+        months=cfg.months,
+        min_days=1,
+        max_days=2,
+        max_price=rt_cap_micro,
+        airline=cfg.airline,
+        wdc=cfg.wdc,
+        fri_sat_micro_only=True,
+        schengen_only=cfg.schengen_only,
+        sort="price",
+        per_route=cfg.per_route_micro,
+        force_refresh=force_refresh,
+        limit=120,
+    )
+
+    other_res = engine.search_deals(
+        mode="roundtrip",
+        months=cfg.months,
+        min_days=cfg.other_min_days,
+        max_days=cfg.other_max_days,
+        max_price=rt_cap_other,
+        airline=cfg.airline,
+        wdc=cfg.wdc,
+        schengen_only=cfg.schengen_only,
+        sort="price",
+        per_route=True,
+        force_refresh=False,
+        limit=120,
+    )
+
+    oneway_res = engine.search_deals(
+        mode="oneway",
+        months=cfg.months,
+        max_price=max_ow,
+        airline=cfg.airline,
+        wdc=cfg.wdc,
+        schengen_only=cfg.schengen_only,
+        sort="price",
+        per_route=True,
+        force_refresh=False,
+        limit=120,
+    )
+
+    state = load_state()
+    sent_map = state.get("sent_deals") or {}
+
+    micro_deals: List[dict] = [
+        d for d in micro_res["deals"] if _under_one_way_cap(d, max_ow)
+    ]
+    if respect_only_new and cfg.only_new_deals:
+        micro_deals = [d for d in micro_deals if _is_new_or_cheaper(d, sent_map)]
+    micro_deals = micro_deals[: cfg.max_micro_items]
+
+    micro_ids = {d["id"] for d in micro_deals}
+    other_deals: List[dict] = [
+        d for d in other_res["deals"]
+        if d["id"] not in micro_ids
+        and not d.get("is_fri_sat_micro")
+        and _under_one_way_cap(d, max_ow)
+    ]
+    if respect_only_new and cfg.only_new_deals:
+        other_deals = [d for d in other_deals if _is_new_or_cheaper(d, sent_map)]
+    other_deals = other_deals[: cfg.max_other_items]
+
+    covered_routes = {(d["airline"], d["iata"]) for d in micro_deals + other_deals}
+    oneway_deals: List[dict] = [
+        d for d in oneway_res["deals"]
+        if (d["airline"], d["iata"]) not in covered_routes and _under_one_way_cap(d, max_ow)
+    ]
+    if respect_only_new and cfg.only_new_deals:
+        oneway_deals = [d for d in oneway_deals if _is_new_or_cheaper(d, sent_map)]
+    oneway_deals = oneway_deals[: cfg.max_oneway_items]
+
+    cheapest_micro = micro_deals[0]["total_price"] if micro_deals else None
+    cheapest_other = other_deals[0]["total_price"] if other_deals else None
+    cheapest_oneway = oneway_deals[0]["total_price"] if oneway_deals else None
+    overall_cheapest = min(
+        [p for p in (cheapest_micro, cheapest_other, cheapest_oneway) if p is not None],
+        default=None,
+    )
+
+    # Build crisp Polish email subject
+    if micro_deals:
+        top = micro_deals[0]
+        rest = len(micro_deals) - 1
+        rest_str = f" i {rest} innych szybkich weekendów" if rest > 0 else ""
+        subject = (
+            f"⚡ POZ < {_fmt_pln(max_ow)}/str: Pt/Sob (1-2 noce) od {_fmt_pln(top['total_price'])} "
+            f"({top['city']}){rest_str}"
+        )
+    elif other_deals:
+        top = other_deals[0]
+        subject = (
+            f"🔥 POZ < {_fmt_pln(max_ow)}/str: tanie loty z Poznania od {_fmt_pln(top['total_price'])} "
+            f"— {top['city']}"
+        )
+    elif oneway_deals:
+        top = oneway_deals[0]
+        subject = (
+            f"✈️ POZ w 1 stronę < {_fmt_pln(max_ow)}: {top['city']} za {_fmt_pln(top['total_price'])}"
+        )
+    else:
+        subject = f"POZ Łowca Lotów — brak nowych ofert poniżej {_fmt_pln(max_ow)} w 1 stronę"
+
+    html_body = _render_email_html(
+        cfg=cfg,
+        meta=micro_res["meta"],
+        micro_deals=micro_deals,
+        other_deals=other_deals,
+        oneway_deals=oneway_deals,
+    )
+
+    return {
+        "subject": subject,
+        "recipient": cfg.recipient,
+        "html": html_body,
+        "micro_count": len(micro_deals),
+        "other_count": len(other_deals),
+        "oneway_count": len(oneway_deals),
+        "total_count": len(micro_deals) + len(other_deals) + len(oneway_deals),
+        "cheapest_micro": cheapest_micro,
+        "cheapest_other": cheapest_other,
+        "cheapest_oneway": cheapest_oneway,
+        "overall_cheapest": overall_cheapest,
+        "micro_deals": micro_deals,
+        "other_deals": other_deals,
+        "oneway_deals": oneway_deals,
+        "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    }
+
+
+def _render_deal_row_html(deal: dict, *, highlight_micro: bool) -> str:
+    is_ryr = deal["airline"] == "Ryanair"
+    air_bg = "#edf3fc" if is_ryr else "#fceef7"
+    air_fg = "#073590" if is_ryr else "#a20064"
+    wdc_tag = (
+        '<span style="display:inline-block;margin-left:4px;padding:2px 6px;border-radius:4px;'
+        'background:#f3f4f6;color:#374151;font-size:10px;font-weight:700;">WDC</span>'
+        if deal.get("wdc_applied")
+        else ""
+    )
+
+    out_time = (
+        f"{deal['outbound_dep_time']}–{deal['outbound_arr_time']}"
+        if deal.get("outbound_dep_time") and deal.get("outbound_arr_time")
+        else (f"wylot {deal['outbound_dep_time']}" if deal.get("outbound_dep_time") else "")
+    )
+    in_time = (
+        f"{deal['inbound_dep_time']}–{deal['inbound_arr_time']}"
+        if deal.get("inbound_dep_time") and deal.get("inbound_arr_time")
+        else (f"wylot {deal['inbound_dep_time']}" if deal.get("inbound_dep_time") else "")
+    )
+
+    is_oneway = deal.get("mode") == "oneway"
+    arrow = "→" if is_oneway else "⇄"
+    nights = deal.get("nights") or 0
+    nights_badge_bg = "#fef0e6" if highlight_micro else "#f1f5f9"
+    nights_badge_fg = "#b83b0e" if highlight_micro else "#475569"
+    nights_label = (
+        "Lot w 1 stronę"
+        if is_oneway
+        else (_fmt_nights(nights) if highlight_micro else _fmt_nights_short(nights))
+    )
+
+    return_html = (
+        ""
+        if is_oneway
+        else f"""
+        <div style="font-size:13px;color:#111822;line-height:1.45;margin-top:2px;">
+          <strong>Powrót:</strong> {_esc(deal['inbound_label'])} <span style="color:#526071;font-family:monospace;font-size:12px;">{_esc(in_time)}</span>
+        </div>
+        """
+    )
+
+    price_sub = (
+        "w 1 stronę"
+        if is_oneway
+        else f"{_fmt_pln(deal['outbound_price'])} + {_fmt_pln(deal['inbound_price'])}"
+    )
+
+    discount_html = (
+        f'<div style="font-size:11px;font-weight:700;color:#0d7448;margin-top:2px;">-{deal["discount_pct"]}% vs mediana</div>'
+        if (deal.get("discount_pct") or 0) >= 10
+        else ""
+    )
+    price_color = "#c44112" if (highlight_micro or deal.get("deal_tier") == "extreme") else "#111822"
+    row_bg = "#fffcfa" if highlight_micro else "#ffffff"
+
+    return f"""
+    <tr style="background:{row_bg};">
+      <td style="padding:12px 14px;border-bottom:1px solid #e6e8e3;vertical-align:top;">
+        <div style="font-size:15px;font-weight:800;color:#111822;line-height:1.25;">
+          {_esc(deal['city'])} <span style="font-family:monospace;font-size:12px;font-weight:600;color:#64748b;">POZ {arrow} {_esc(deal['iata'])}</span>
+        </div>
+        <div style="margin-top:5px;">
+          <span style="display:inline-block;padding:2px 7px;border-radius:5px;background:{air_bg};color:{air_fg};font-size:11px;font-weight:700;">{_esc(deal['airline'])}</span>{wdc_tag}
+          <span style="font-size:12px;color:#526071;margin-left:6px;">{_esc(deal['country'])}</span>
+        </div>
+      </td>
+      <td style="padding:12px 14px;border-bottom:1px solid #e6e8e3;vertical-align:top;">
+        <div style="font-size:13px;color:#111822;line-height:1.45;">
+          <strong>Wylot:</strong> {_esc(deal['outbound_label'])} <span style="color:#526071;font-family:monospace;font-size:12px;">{_esc(out_time)}</span>
+        </div>
+        {return_html}
+        <div style="margin-top:5px;">
+          <span style="display:inline-block;padding:2px 8px;border-radius:999px;background:{nights_badge_bg};color:{nights_badge_fg};font-size:11px;font-weight:700;">{_esc(nights_label)}</span>
+        </div>
+      </td>
+      <td style="padding:12px 14px;border-bottom:1px solid #e6e8e3;vertical-align:middle;text-align:right;white-space:nowrap;">
+        <div style="font-family:monospace;font-size:18px;font-weight:800;color:{price_color};">{_esc(_fmt_pln(deal['total_price']))}</div>
+        <div style="font-size:11px;color:#64748b;font-family:monospace;">{_esc(price_sub)}</div>
+        {discount_html}
+        <div style="margin-top:7px;">
+          <a href="{_esc(deal['booking_url'])}" target="_blank" style="display:inline-block;padding:6px 12px;border-radius:7px;background:#0c4fb3;color:#ffffff;font-size:12px;font-weight:700;text-decoration:none;">Rezerwuj ↗</a>
+        </div>
+      </td>
+    </tr>
+    """
+
+
+def _render_email_html(
+    *,
+    cfg: AlertConfig,
+    meta: dict,
+    micro_deals: List[dict],
+    other_deals: List[dict],
+    oneway_deals: List[dict],
+) -> str:
+    now_pl = datetime.datetime.now().strftime("%d.%m.%Y, godz. %H:%M")
+    ow_limit_str = _fmt_pln(cfg.max_one_way_price)
+
+    if micro_deals:
+        micro_rows = "".join(_render_deal_row_html(d, highlight_micro=True) for d in micro_deals)
+        micro_section = f"""
+        <div style="margin:20px 0 24px;border:2px solid #d9531e;border-radius:14px;overflow:hidden;background:#ffffff;">
+          <div style="background:#c44112;color:#ffffff;padding:14px 18px;">
+            <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;opacity:0.9;">
+              ⚡ Wyróżnione okazje weekendowe · każdy odcinek &lt; {_esc(ow_limit_str)}
+            </div>
+            <div style="font-size:18px;font-weight:800;margin-top:3px;">
+              Wylot w Piątek lub Sobotę · powrót kolejnego dnia albo 2 dni później
+            </div>
+          </div>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+            <thead>
+              <tr style="background:#fff4ec;">
+                <th align="left" style="padding:9px 14px;font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:#8c3210;border-bottom:1px solid #f5d5c3;">Kierunek</th>
+                <th align="left" style="padding:9px 14px;font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:#8c3210;border-bottom:1px solid #f5d5c3;">Termin i długość</th>
+                <th align="right" style="padding:9px 14px;font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:#8c3210;border-bottom:1px solid #f5d5c3;">Cena (tam i z powr.)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {micro_rows}
+            </tbody>
+          </table>
+        </div>
+        """
+    else:
+        micro_section = ""
+
+    if other_deals:
+        other_rows = "".join(_render_deal_row_html(d, highlight_micro=False) for d in other_deals)
+        other_section = f"""
+        <div style="margin:0 0 24px;border:1px solid #dde2da;border-radius:14px;overflow:hidden;background:#ffffff;">
+          <div style="background:#f8faf7;padding:13px 18px;border-bottom:1px solid #dde2da;">
+            <div style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#64748b;">
+              🔥 Pozostałe city breaki ({cfg.other_min_days}–{cfg.other_max_days} nocy) · każdy odcinek &lt; {_esc(ow_limit_str)}
+            </div>
+            <div style="font-size:16px;font-weight:800;color:#111822;margin-top:2px;">
+              Najtańsze połączenia w pozostałe dni tygodnia
+            </div>
+          </div>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+            <thead>
+              <tr style="background:#fbfcfa;">
+                <th align="left" style="padding:9px 14px;font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:#64748b;border-bottom:1px solid #e6e8e3;">Kierunek</th>
+                <th align="left" style="padding:9px 14px;font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:#64748b;border-bottom:1px solid #e6e8e3;">Termin</th>
+                <th align="right" style="padding:9px 14px;font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:#64748b;border-bottom:1px solid #e6e8e3;">Cena</th>
+              </tr>
+            </thead>
+            <tbody>
+              {other_rows}
+            </tbody>
+          </table>
+        </div>
+        """
+    else:
+        other_section = ""
+
+    if oneway_deals:
+        ow_rows = "".join(_render_deal_row_html(d, highlight_micro=False) for d in oneway_deals)
+        oneway_section = f"""
+        <div style="margin:0 0 24px;border:1px solid #dde2da;border-radius:14px;overflow:hidden;background:#ffffff;">
+          <div style="background:#f8faf7;padding:13px 18px;border-bottom:1px solid #dde2da;">
+            <div style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#64748b;">
+              ✈️ Dodatkowe loty w 1 stronę &lt; {_esc(ow_limit_str)}
+            </div>
+            <div style="font-size:16px;font-weight:800;color:#111822;margin-top:2px;">
+              Kierunki z tanim wylotem z Poznania
+            </div>
+          </div>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+            <tbody>
+              {ow_rows}
+            </tbody>
+          </table>
+        </div>
+        """
+    else:
+        oneway_section = ""
+
+    return f"""<!DOCTYPE html>
+<html lang="pl">
+<head><meta charset="UTF-8" /></head>
+<body style="margin:0;padding:0;background:#f3f5f1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111822;">
+  <div style="max-width:680px;margin:0 auto;padding:24px 14px;">
+    <div style="background:#111822;color:#ffffff;border-radius:14px;padding:18px 22px;">
+      <div style="font-family:monospace;font-size:12px;font-weight:700;letter-spacing:0.08em;color:#93c5fd;">POZ · ŁOWCA LOTÓW · PRÓG &lt; {_esc(ow_limit_str)} W 1 STRONĘ</div>
+      <h1 style="margin:6px 0 4px;font-size:21px;font-weight:800;line-height:1.25;">Ekstremalnie tanie loty z Poznania (POZ)</h1>
+      <div style="font-size:13px;color:#cbd5e1;">
+        Przeskanowano {meta.get('ryanair_routes', 0)} tras Ryanair i {meta.get('wizzair_routes', 0)} tras Wizz Air · zakres {cfg.months} mies. · {now_pl}
+      </div>
+      <div style="margin-top:12px;font-size:13px;">
+        <span style="display:inline-block;background:#c44112;color:#ffffff;padding:4px 10px;border-radius:999px;font-weight:700;margin-right:8px;">
+          ⚡ Pt/Sob (1–2 noce): {len(micro_deals)} okazji
+        </span>
+        <span style="display:inline-block;background:#1e293b;color:#e2e8f0;padding:4px 10px;border-radius:999px;font-weight:600;">
+          Pozostałe &lt; {_esc(ow_limit_str)}/str: {len(other_deals) + len(oneway_deals)}
+        </span>
+      </div>
+    </div>
+
+    {micro_section}
+    {other_section}
+    {oneway_section}
+
+    <div style="font-size:11.5px;color:#64748b;text-align:center;line-height:1.5;padding:4px 10px;">
+      Alert wysyłany wyłącznie gdy cena biletu spada poniżej {_esc(ow_limit_str)} w 1 stronę.<br/>
+      Ceny pobrane na żywo z kalendarzy Ryanair i Wizz Air (1 dorosły, mały bagaż podręczny).
+    </div>
+  </div>
+</body>
+</html>"""
+
+
+def deliver_email(
+    *,
+    recipient: str,
+    subject: str,
+    html_body: str,
+    as_draft: bool = False,
+) -> Tuple[bool, str, str]:
+    """Send or draft HTML email via Gmail CLI (primary) or Gmail SMTP (fallback)."""
+    recipient = recipient.strip()
+    if not recipient or "@" not in recipient:
+        return False, "none", "Podaj poprawny adres e-mail odbiorcy."
+
+    gmail_bin = shutil.which("gmail")
+    if gmail_bin:
+        with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False, encoding="utf-8") as tmp:
+            tmp.write(html_body)
+            tmp_path = tmp.name
+        try:
+            subcmd = "create-draft" if as_draft else "send"
+            cmd = [
+                gmail_bin,
+                "mutate",
+                subcmd,
+                "--to",
+                recipient,
+                "--subject",
+                subject,
+                "--html",
+                "--body-file",
+                tmp_path,
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+            if proc.returncode == 0:
+                action_label = "Zapisano szkic w Gmailu" if as_draft else f"Wysłano raport na {recipient}"
+                return True, "gmail_cli", action_label
+            err_text = (proc.stderr or proc.stdout or "").strip()
+            if "403" in err_text or "insufficient" in err_text.lower() or "scope" in err_text.lower():
+                return (
+                    False,
+                    "gmail_cli",
+                    "Plugin Gmail jest podłączony w trybie tylko do odczytu (read-only). Odłącz i połącz go ponownie z pełnym dostępem.",
+                )
+            return False, "gmail_cli", f"Błąd Gmail CLI: {err_text[:240]}"
+        except Exception as exc:
+            return False, "gmail_cli", f"Błąd uruchamiania Gmail CLI: {exc}"
+        finally:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+    smtp_user = os.environ.get("POZ_SMTP_USER", "")
+    smtp_pass = os.environ.get("POZ_SMTP_APP_PASSWORD", "")
+    if smtp_user and smtp_pass:
+        if as_draft:
+            return False, "smtp", "Tworzenie szkiców wymaga pluginu Gmail CLI; SMTP obsługuje wyłącznie bezpośrednią wysyłkę."
+        try:
+            msg = MIMEMultipart("alternative")
+            msg["Subject"] = subject
+            msg["From"] = smtp_user
+            msg["To"] = recipient
+            msg.attach(MIMEText("Otwórz tę wiadomość w kliencie obsługującym HTML, aby zobaczyć oferty lotów z Poznania.", "plain", "utf-8"))
+            msg.attach(MIMEText(html_body, "html", "utf-8"))
+            with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=20) as srv:
+                srv.login(smtp_user, smtp_pass)
+                srv.sendmail(smtp_user, [recipient], msg.as_string())
+            return True, "smtp", f"Wysłano raport przez Gmail SMTP na {recipient}"
+        except Exception as exc:
+            return False, "smtp", f"Błąd Gmail SMTP: {exc}"
+
+    return (
+        False,
+        "none",
+        "Brak skonfigurowanej wysyłki (ustaw sekrety POZ_SMTP_USER i POZ_SMTP_APP_PASSWORD w GitHub Secrets lub użyj Gmail CLI).",
+    )
+
+
+def send_alert_now(
+    cfg: Optional[AlertConfig] = None,
+    *,
+    as_draft: bool = False,
+    force_refresh: bool = False,
+    respect_only_new: bool = False,
+) -> dict:
+    cfg = cfg or load_config()
+    digest = build_alert_digest(
+        cfg,
+        force_refresh=force_refresh,
+        respect_only_new=respect_only_new,
+    )
+    if digest["total_count"] == 0:
+        return {
+            "ok": False,
+            "skipped": True,
+            "channel": detect_delivery_channel()["channel"],
+            "message": f"Brak nowych ofert poniżej {_fmt_pln(cfg.max_one_way_price)} w 1 stronę — nie wysłano maila.",
+            "micro_count": 0,
+            "other_count": 0,
+            "oneway_count": 0,
+            "subject": digest["subject"],
+        }
+
+    ok, channel, msg = deliver_email(
+        recipient=cfg.recipient,
+        subject=digest["subject"],
+        html_body=digest["html"],
+        as_draft=as_draft,
+    )
+
+    if ok:
+        state = load_state()
+        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        sent_deals = state.get("sent_deals") or {}
+        for d in digest["micro_deals"] + digest["other_deals"] + digest["oneway_deals"]:
+            sent_deals[d["id"]] = d["total_price"]
+        state["sent_deals"] = sent_deals
+        state["last_sent_at"] = now_iso
+        if not as_draft:
+            state["total_emails_sent"] = int(state.get("total_emails_sent") or 0) + 1
+        save_state(state)
+
+    return {
+        "ok": ok,
+        "skipped": False,
+        "as_draft": as_draft,
+        "channel": channel,
+        "message": msg,
+        "recipient": cfg.recipient,
+        "subject": digest["subject"],
+        "micro_count": digest["micro_count"],
+        "other_count": digest["other_count"],
+        "oneway_count": digest["oneway_count"],
+    }
+
+
+class AlertScheduler:
+    """Optional background daemon thread checking for new flight deals on schedule."""
+
+    def __init__(self) -> None:
+        self._started = False
+        self._lock = threading.Lock()
+
+    def start(self) -> None:
+        with self._lock:
+            if self._started:
+                return
+            self._started = True
+            t = threading.Thread(target=self._loop, name="poz-alert-scheduler", daemon=True)
+            t.start()
+
+    def _loop(self) -> None:
+        while True:
+            time.sleep(900)
+            try:
+                cfg = load_config()
+                if not cfg.auto_enabled:
+                    continue
+                state = load_state()
+                last_iso = state.get("last_auto_check_at") or state.get("last_sent_at")
+                due = True
+                if last_iso:
+                    last_dt = datetime.datetime.fromisoformat(last_iso)
+                    elapsed_h = (datetime.datetime.now(datetime.timezone.utc) - last_dt).total_seconds() / 3600.0
+                    due = elapsed_h >= max(1, cfg.interval_hours)
+                if due:
+                    state["last_auto_check_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+                    save_state(state)
+                    send_alert_now(cfg, as_draft=False, force_refresh=True, respect_only_new=True)
+            except Exception:
+                pass
+
+
+scheduler = AlertScheduler()

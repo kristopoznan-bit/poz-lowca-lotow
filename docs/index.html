@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>POZ Łowca Lotów — Ekstremalnie tanie loty z Poznania</title>
+  <meta name="description" content="Automatyczna wyszukiwarka ekstremalnie tanich lotów bezpośrednich i szybkich weekendów Pt/Sob (1–2 noce) z lotniska Poznań-Ławica (POZ) liniami Ryanair i Wizz Air." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111822'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='monospace' font-weight='700' font-size='22'%3EPOZ%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-code" aria-hidden="true">POZ</div>
+        <div>
+          <h1 class="brand-title">Łowca Lotów · Poznań</h1>
+          <p class="brand-sub">Bezpośrednie okazje Ryanair &amp; Wizz Air z lotniska Poznań-Ławica</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="scan-status" id="scanStatus" aria-live="polite">
+          <span class="status-dot is-loading" id="statusDot"></span>
+          <span id="statusText">Wczytywanie danych z POZ…</span>
+        </div>
+        <button type="button" class="btn btn-accent" id="openAlertsBtn" title="Zobacz oferty spełniające regułę alertu Gmail < 120 zł w 1 stronę">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+          <span>Alerty &lt; 120 zł</span>
+        </button>
+        <a href="https://github.com/kristopoznan-bit/poz-lowca-lotow/actions/workflows/update-flights.yml" target="_blank" rel="noopener noreferrer" class="btn btn-secondary" title="Uruchom ręczne odświeżenie cen w GitHub Actions">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          <span>Odśwież (Actions) ↗</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- Quick presets -->
+    <section class="presets-bar" aria-label="Szybkie scenariusze wyszukiwania">
+      <button type="button" class="preset-chip preset-highlight" data-preset="frisat_micro" id="presetFriSatMicro">⚡ Pt/Sob · 1–2 noce</button>
+      <button type="button" class="preset-chip is-active" data-preset="citybreak" id="presetCitybreak">City break · 2–5 dni</button>
+      <button type="button" class="preset-chip" data-preset="under120" id="presetUnder120">🔥 &lt; 120 zł / stronę</button>
+      <button type="button" class="preset-chip" data-preset="weekend" id="presetWeekend">Weekend · Czw/Pt → Nd/Pn</button>
+      <button type="button" class="preset-chip" data-preset="vacation" id="presetVacation">Dłuższy wyjazd · 6–10 dni</button>
+      <button type="button" class="preset-chip" data-preset="oneway" id="presetOneway">W jedną stronę („gdziekolwiek”)</button>
+    </section>
+
+    <!-- Main filter bar -->
+    <section class="filter-panel" aria-label="Filtry wyszukiwania">
+      <div class="filter-grid">
+        <div class="field">
+          <label for="modeSelect">Typ lotu</label>
+          <select id="modeSelect">
+            <option value="roundtrip" selected>Tam i z powrotem</option>
+            <option value="oneway">W jedną stronę</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="monthsSelect">Zakres dat</label>
+          <select id="monthsSelect">
+            <option value="1">Najbliższy miesiąc</option>
+            <option value="2">Najbliższe 2 mies.</option>
+            <option value="3" selected>Najbliższe 3 mies.</option>
+            <option value="4">Najbliższe 4 mies.</option>
+          </select>
+        </div>
+
+        <div class="field field-days" id="daysField">
+          <label>Długość pobytu (noce)</label>
+          <div class="range-pair">
+            <input type="number" id="minDaysInput" min="1" max="21" value="2" aria-label="Minimalna liczba nocy" />
+            <span class="range-sep">–</span>
+            <input type="number" id="maxDaysInput" min="1" max="30" value="5" aria-label="Maksymalna liczba nocy" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="maxPriceInput">Maks. cena (zł)</label>
+          <input type="number" id="maxPriceInput" min="20" step="10" placeholder="bez limitu" />
+        </div>
+
+        <div class="field">
+          <label for="airlineSelect">Przewoźnik</label>
+          <select id="airlineSelect">
+            <option value="all" selected>Ryanair + Wizz Air</option>
+            <option value="Ryanair">Tylko Ryanair</option>
+            <option value="Wizz Air">Tylko Wizz Air</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="sortSelect">Sortowanie</label>
+          <select id="sortSelect">
+            <option value="price" selected>Najniższa cena</option>
+            <option value="weekend_first">Pt/Sob (1–2 noce) najpierw</option>
+            <option value="discount">Największy rabat vs mediana</option>
+            <option value="per_km">Najtaniej za 1000 km</option>
+            <option value="date">Najwcześniejszy wylot</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="filter-secondary">
+        <div class="search-box">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="search" id="queryInput" placeholder="Filtruj miasto, kraj lub kod IATA (np. Włochy, BGY, Londyn)…" autocomplete="off" />
+        </div>
+
+        <div class="toggle-group">
+          <label class="toggle-check toggle-hot" title="Wylot w piątek lub sobotę, powrót kolejnego dnia (1 noc) lub 2 dni później (2 noce)">
+            <input type="checkbox" id="friSatMicroCheck" />
+            <span>⚡ Pt/Sob (1–2 noce)</span>
+          </label>
+          <label class="toggle-check" title="Każdy odcinek lotu poniżej 120 zł w 1 stronę">
+            <input type="checkbox" id="under120Check" />
+            <span>&lt; 120 zł / str.</span>
+          </label>
+          <label class="toggle-check">
+            <input type="checkbox" id="weekendCheck" />
+            <span>Tylko weekendy</span>
+          </label>
+          <label class="toggle-check" title="Pokaż ceny członkowskie Wizz Discount Club dla lotów Wizz Air">
+            <input type="checkbox" id="wdcCheck" />
+            <span>WDC</span>
+          </label>
+          <label class="toggle-check">
+            <input type="checkbox" id="schengenCheck" />
+            <span>Schengen</span>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- Summary metrics strip -->
+    <section class="summary-strip" aria-label="Podsumowanie wyników">
+      <div class="metric">
+        <span class="metric-label">Najtańsza okazja</span>
+        <strong class="metric-value mono" id="metricCheapest">—</strong>
+      </div>
+      <div class="metric-divider" aria-hidden="true"></div>
+      <div class="metric">
+        <span class="metric-label">Kierunki w filtrze</span>
+        <strong class="metric-value mono" id="metricDestinations">—</strong>
+      </div>
+      <div class="metric-divider" aria-hidden="true"></div>
+      <div class="metric">
+        <span class="metric-label">Ekstremalne okazje</span>
+        <strong class="metric-value mono metric-hot" id="metricExtreme">—</strong>
+      </div>
+      <div class="metric-divider" aria-hidden="true"></div>
+      <div class="metric">
+        <span class="metric-label">Średnia TOP 10</span>
+        <strong class="metric-value mono" id="metricAvgTop10">—</strong>
+      </div>
+    </section>
+
+    <!-- Toolbar above results -->
+    <div class="results-toolbar">
+      <div class="view-tabs" role="tablist" aria-label="Widok wyników">
+        <button type="button" class="tab-btn is-active" id="tabPerRoute" role="tab" aria-selected="true">Najlepsza na kierunek</button>
+        <button type="button" class="tab-btn" id="tabAllDates" role="tab" aria-selected="false">Wszystkie terminy</button>
+        <button type="button" class="tab-btn" id="tabSaved" role="tab" aria-selected="false">Obserwowane <span class="tab-count" id="savedCount">0</span></button>
+      </div>
+
+      <div class="toolbar-right">
+        <span class="results-caption" id="resultsCaption">Ładowanie…</span>
+        <button type="button" class="btn btn-ghost" id="exportCsvBtn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Eksport CSV</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Deals list -->
+    <section class="deals-container" id="dealsContainer" aria-live="polite">
+      <div class="loading-state">
+        <div class="spinner" aria-hidden="true"></div>
+        <p class="loading-title">Wczytuję najnowszy skan lotów z Poznania (POZ)…</p>
+        <p class="loading-sub">Dane są automatycznie aktualizowane przez GitHub Actions co 3 godziny.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Slide-over Route Calendar & Top Combinations Drawer -->
+  <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+  <aside class="route-drawer" id="routeDrawer" aria-hidden="true" aria-labelledby="drawerTitle">
+    <div class="drawer-header">
+      <div>
+        <div class="drawer-kicker" id="drawerKicker">POZ ⇄ —</div>
+        <h2 class="drawer-title" id="drawerTitle">Kalendarz cen</h2>
+      </div>
+      <button type="button" class="icon-close" id="drawerCloseBtn" aria-label="Zamknij panel">✕</button>
+    </div>
+
+    <div class="drawer-body" id="drawerBody"></div>
+  </aside>
+
+  <!-- Slide-over Gmail Alerts Info & < 120 zł Preview Drawer -->
+  <aside class="route-drawer alerts-drawer" id="alertsDrawer" aria-hidden="true" aria-labelledby="alertsDrawerTitle">
+    <div class="drawer-header">
+      <div>
+        <div class="drawer-kicker">GITHUB ACTIONS · ALERTY GMAIL (&lt; 120 ZŁ / STR.)</div>
+        <h2 class="drawer-title" id="alertsDrawerTitle">Automatyczne alerty na Gmaila</h2>
+      </div>
+      <button type="button" class="icon-close" id="alertsCloseBtn" aria-label="Zamknij panel alertów">✕</button>
+    </div>
+
+    <div class="drawer-body alerts-body" id="alertsDrawerBody"></div>
+  </aside>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>POZ Łowca Lotów · Auto-skan GitHub Actions co 3h (Ryanair + Wizz Air, 1 dorosły, bagaż podręczny).</span>
+      <span><a href="https://github.com/kristopoznan-bit/poz-lowca-lotow" target="_blank" rel="noopener noreferrer" style="color:inherit;">Repozytorium GitHub ↗</a> · Kliknięcie „Rezerwuj” przenosi na stronę przewoźnika.</span>
+    </div>
+  </footer>
+
+  <script src="./app.js"></script>
+</body>
+</html>
