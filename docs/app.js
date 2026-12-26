@@ -738,22 +738,22 @@
   }
 
   function syncControlsFromState() {
-    el.modeSelect.value = state.mode;
-    el.monthsSelect.value = String(state.months);
-    el.minDaysInput.value = String(state.minDays);
-    el.maxDaysInput.value = String(state.maxDays);
-    el.maxPriceInput.value = state.maxPrice;
-    el.airlineSelect.value = state.airline;
-    el.sortSelect.value = state.sort;
-    el.queryInput.value = state.query;
-    el.friSatMicroCheck.checked = state.friSatMicroOnly;
-    el.mixCheck.checked = state.includeMix;
-    el.under120Check.checked = state.under120Only;
-    el.wdcCheck.checked = state.wdc;
-    el.schengenCheck.checked = state.schengenOnly;
-    el.minHoursSelect.value = String(state.minHours);
+    if (el.modeSelect) el.modeSelect.value = state.mode;
+    if (el.monthsSelect) el.monthsSelect.value = String(state.months);
+    if (el.minDaysInput) el.minDaysInput.value = String(state.minDays);
+    if (el.maxDaysInput) el.maxDaysInput.value = String(state.maxDays);
+    if (el.maxPriceInput) el.maxPriceInput.value = state.maxPrice;
+    if (el.airlineSelect) el.airlineSelect.value = state.airline;
+    if (el.sortSelect) el.sortSelect.value = state.sort;
+    if (el.queryInput) el.queryInput.value = state.query;
+    if (el.friSatMicroCheck) el.friSatMicroCheck.checked = state.friSatMicroOnly;
+    if (el.mixCheck) el.mixCheck.checked = state.includeMix;
+    if (el.under120Check) el.under120Check.checked = state.under120Only;
+    if (el.wdcCheck) el.wdcCheck.checked = state.wdc;
+    if (el.schengenCheck) el.schengenCheck.checked = state.schengenOnly;
+    if (el.minHoursSelect) el.minHoursSelect.value = String(state.minHours);
 
-    el.daysField.classList.toggle("is-hidden", state.mode === "oneway" || state.friSatMicroOnly);
+    if (el.daysField) el.daysField.classList.toggle("is-hidden", state.mode === "oneway" || state.friSatMicroOnly);
     el.presetChips.forEach((chip) => {
       chip.classList.toggle("is-active", chip.dataset.preset === state.activePreset);
     });
@@ -761,12 +761,18 @@
       pill.classList.toggle("is-active", pill.dataset.sort === state.sort);
     });
 
-    el.tabPerRoute.classList.toggle("is-active", state.view === "per_route");
-    el.tabAllDates.classList.toggle("is-active", state.view === "all_dates");
-    el.tabSaved.classList.toggle("is-active", state.view === "saved");
-    el.tabPerRoute.setAttribute("aria-selected", String(state.view === "per_route"));
-    el.tabAllDates.setAttribute("aria-selected", String(state.view === "all_dates"));
-    el.tabSaved.setAttribute("aria-selected", String(state.view === "saved"));
+    if (el.tabPerRoute) {
+      el.tabPerRoute.classList.toggle("is-active", state.view === "per_route");
+      el.tabPerRoute.setAttribute("aria-selected", String(state.view === "per_route"));
+    }
+    if (el.tabAllDates) {
+      el.tabAllDates.classList.toggle("is-active", state.view === "all_dates");
+      el.tabAllDates.setAttribute("aria-selected", String(state.view === "all_dates"));
+    }
+    if (el.tabSaved) {
+      el.tabSaved.classList.toggle("is-active", state.view === "saved");
+      el.tabSaved.setAttribute("aria-selected", String(state.view === "saved"));
+    }
   }
 
   function applyPreset(name) {
@@ -1182,10 +1188,12 @@
     recomputeAndRender();
   }
 
-  [el.modeSelect, el.monthsSelect, el.airlineSelect, el.sortSelect, el.friSatMicroCheck, el.mixCheck, el.under120Check, el.wdcCheck, el.schengenCheck, el.minHoursSelect].forEach(
-    (node) => node.addEventListener("change", onFilterChange)
-  );
-  [el.minDaysInput, el.maxDaysInput, el.maxPriceInput, el.queryInput].forEach((node) => node.addEventListener("input", onFilterChange));
+  [el.modeSelect, el.monthsSelect, el.airlineSelect, el.sortSelect, el.friSatMicroCheck, el.mixCheck, el.under120Check, el.wdcCheck, el.schengenCheck, el.minHoursSelect]
+    .filter(Boolean)
+    .forEach((node) => node.addEventListener("change", onFilterChange));
+  [el.minDaysInput, el.maxDaysInput, el.maxPriceInput, el.queryInput]
+    .filter(Boolean)
+    .forEach((node) => node.addEventListener("input", onFilterChange));
 
   el.tabPerRoute.addEventListener("click", () => { state.view = "per_route"; syncControlsFromState(); recomputeAndRender(); });
   el.tabAllDates.addEventListener("click", () => { state.view = "all_dates"; syncControlsFromState(); recomputeAndRender(); });

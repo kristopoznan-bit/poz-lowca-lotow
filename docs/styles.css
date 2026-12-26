@@ -1581,3 +1581,22 @@ html, body {
   font-weight: 600;
   cursor: pointer;
 }
+
+/* Mobile polish: unstick large topbar so content has full viewport height on phones */
+@media (max-width: 640px) {
+  .topbar {
+    position: static;
+  }
+  .topbar-inner {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    gap: 10px;
+  }
+  .brand-sub {
+    display: none;
+  }
+  .deal-hours-col {
+    display: flex;
+    justify-content: flex-start;
+  }
+}
