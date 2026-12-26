@@ -10,19 +10,19 @@
     snapshot: null,
     mode: "roundtrip",
     months: 3,
-    minDays: 2,
-    maxDays: 5,
+    minDays: 1,
+    maxDays: 2,
     maxPrice: "",
     airline: "all",
     wdc: false,
     weekendOnly: false,
-    friSatMicroOnly: false,
+    friSatMicroOnly: true,
     under120Only: false,
     schengenOnly: false,
     query: "",
-    sort: "price",
+    sort: "one_night_first",
     view: "per_route",
-    activePreset: "citybreak",
+    activePreset: "frisat_micro",
     deals: [],
     meta: null,
     savedMap: loadSavedDeals(),
@@ -332,14 +332,20 @@
           }
         }
 
+        const cmpOneNightFirst = (a, b) => {
+          const rankA = a.is_fri_sat_micro && a.nights === 1 ? 0 : a.is_fri_sat_micro ? 1 : 2;
+          const rankB = b.is_fri_sat_micro && b.nights === 1 ? 0 : b.is_fri_sat_micro ? 1 : 2;
+          return (
+            rankA - rankB ||
+            (a.nights ?? 99) - (b.nights ?? 99) ||
+            a.total_price - b.total_price ||
+            a.outbound_date.localeCompare(b.outbound_date)
+          );
+        };
+
         if (perRoute && routeMatches.length) {
-          if (sort === "weekend_first") {
-            routeMatches.sort(
-              (a, b) =>
-                (a.is_fri_sat_micro ? 0 : 1) - (b.is_fri_sat_micro ? 0 : 1) ||
-                a.total_price - b.total_price ||
-                a.outbound_date.localeCompare(b.outbound_date)
-            );
+          if (sort === "weekend_first" || sort === "one_night_first") {
+            routeMatches.sort(cmpOneNightFirst);
           } else {
             routeMatches.sort((a, b) => a.total_price - b.total_price || a.outbound_date.localeCompare(b.outbound_date));
           }
@@ -355,13 +361,17 @@
       }
     }
 
-    if (sort === "weekend_first") {
-      allDeals.sort(
-        (a, b) =>
-          (a.is_fri_sat_micro ? 0 : 1) - (b.is_fri_sat_micro ? 0 : 1) ||
+    if (sort === "weekend_first" || sort === "one_night_first") {
+      allDeals.sort((a, b) => {
+        const rankA = a.is_fri_sat_micro && a.nights === 1 ? 0 : a.is_fri_sat_micro ? 1 : 2;
+        const rankB = b.is_fri_sat_micro && b.nights === 1 ? 0 : b.is_fri_sat_micro ? 1 : 2;
+        return (
+          rankA - rankB ||
+          (a.nights ?? 99) - (b.nights ?? 99) ||
           a.total_price - b.total_price ||
           a.outbound_date.localeCompare(b.outbound_date)
-      );
+        );
+      });
     } else if (sort === "discount") {
       allDeals.sort((a, b) => b.discount_pct - a.discount_pct || a.total_price - b.total_price);
     } else if (sort === "per_km") {
@@ -428,7 +438,7 @@
       state.maxPrice = "";
       state.weekendOnly = false;
       state.friSatMicroOnly = true;
-      state.sort = "price";
+      state.sort = "one_night_first";
     } else if (name === "citybreak") {
       state.mode = "roundtrip";
       state.minDays = 2;
@@ -443,14 +453,14 @@
       state.maxPrice = "";
       state.weekendOnly = false;
       state.under120Only = true;
-      state.sort = "weekend_first";
+      state.sort = "one_night_first";
     } else if (name === "weekend") {
       state.mode = "roundtrip";
       state.minDays = 2;
       state.maxDays = 4;
       state.maxPrice = "";
       state.weekendOnly = true;
-      state.sort = "price";
+      state.sort = "one_night_first";
     } else if (name === "vacation") {
       state.mode = "roundtrip";
       state.minDays = 6;
@@ -693,7 +703,7 @@
   }
 
   function openAlertsDrawer() {
-    const micro = computeDeals({ mode: "roundtrip", friSatMicroOnly: true, under120Only: true, perRoute: true, sort: "price", query: "", airline: "all", maxPrice: "" }).deals.slice(0, 15);
+    const micro = computeDeals({ mode: "roundtrip", friSatMicroOnly: true, under120Only: true, perRoute: true, sort: "one_night_first", query: "", airline: "all", maxPrice: "" }).deals.slice(0, 15);
     const other = computeDeals({ mode: "roundtrip", minDays: 2, maxDays: 5, friSatMicroOnly: false, under120Only: true, perRoute: true, sort: "price", query: "", airline: "all", maxPrice: "" }).deals
       .filter((d) => !d.is_fri_sat_micro)
       .slice(0, 10);

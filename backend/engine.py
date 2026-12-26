@@ -362,8 +362,15 @@ class FlightEngine:
 
                 route_alt_counts[key] = len(route_matches)
                 if per_route and route_matches:
-                    if sort == "weekend_first":
-                        route_matches.sort(key=lambda d: (0 if d["is_fri_sat_micro"] else 1, d["total_price"], d["outbound_date"]))
+                    if sort in ("weekend_first", "one_night_first"):
+                        route_matches.sort(
+                            key=lambda d: (
+                                0 if (d["is_fri_sat_micro"] and d["nights"] == 1) else (1 if d["is_fri_sat_micro"] else 2),
+                                d["nights"] if d["nights"] is not None else 99,
+                                d["total_price"],
+                                d["outbound_date"],
+                            )
+                        )
                     else:
                         route_matches.sort(key=lambda d: (d["total_price"], d["outbound_date"]))
                     best = route_matches[0]
@@ -375,8 +382,15 @@ class FlightEngine:
                         all_deals.append(item)
 
         # Sorting
-        if sort == "weekend_first":
-            all_deals.sort(key=lambda d: (0 if d["is_fri_sat_micro"] else 1, d["total_price"], d["outbound_date"]))
+        if sort in ("weekend_first", "one_night_first"):
+            all_deals.sort(
+                key=lambda d: (
+                    0 if (d["is_fri_sat_micro"] and d["nights"] == 1) else (1 if d["is_fri_sat_micro"] else 2),
+                    d["nights"] if d["nights"] is not None else 99,
+                    d["total_price"],
+                    d["outbound_date"],
+                )
+            )
         elif sort == "discount":
             all_deals.sort(key=lambda d: (-d["discount_pct"], d["total_price"]))
         elif sort == "per_km":
@@ -521,7 +535,14 @@ class FlightEngine:
                     }
                 )
 
-        combos.sort(key=lambda c: (0 if c["is_fri_sat_micro"] else 1, c["total_price"], c["outbound_date"]))
+        combos.sort(
+            key=lambda c: (
+                0 if (c["is_fri_sat_micro"] and c["nights"] == 1) else (1 if c["is_fri_sat_micro"] else 2),
+                c["nights"],
+                c["total_price"],
+                c["outbound_date"],
+            )
+        )
 
         return {
             "route": asdict(meta),

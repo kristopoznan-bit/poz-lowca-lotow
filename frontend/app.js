@@ -6,18 +6,18 @@
   const state = {
     mode: "roundtrip",
     months: 3,
-    minDays: 2,
-    maxDays: 5,
+    minDays: 1,
+    maxDays: 2,
     maxPrice: "",
     airline: "all",
     wdc: false,
     weekendOnly: false,
-    friSatMicroOnly: false,
+    friSatMicroOnly: true,
     schengenOnly: false,
     query: "",
-    sort: "price",
+    sort: "one_night_first",
     view: "per_route", // "per_route" | "all_dates" | "saved"
-    activePreset: "citybreak",
+    activePreset: "frisat_micro",
     deals: [],
     meta: null,
     savedMap: loadSavedDeals(),
@@ -201,7 +201,7 @@
       state.maxPrice = "";
       state.weekendOnly = false;
       state.friSatMicroOnly = true;
-      state.sort = "price";
+      state.sort = "one_night_first";
     } else if (name === "citybreak") {
       state.mode = "roundtrip";
       state.minDays = 2;
@@ -215,14 +215,14 @@
       state.maxDays = 4;
       state.maxPrice = "";
       state.weekendOnly = true;
-      state.sort = "price";
+      state.sort = "one_night_first";
     } else if (name === "extreme") {
       state.mode = "roundtrip";
       state.minDays = 1;
       state.maxDays = 7;
       state.maxPrice = "180";
       state.weekendOnly = false;
-      state.sort = "weekend_first";
+      state.sort = "one_night_first";
     } else if (name === "vacation") {
       state.mode = "roundtrip";
       state.minDays = 6;

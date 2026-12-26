@@ -176,7 +176,7 @@ def build_alert_digest(
         wdc=cfg.wdc,
         fri_sat_micro_only=True,
         schengen_only=cfg.schengen_only,
-        sort="price",
+        sort="one_night_first",
         per_route=cfg.per_route_micro,
         force_refresh=force_refresh,
         limit=120,
@@ -323,8 +323,9 @@ def _render_deal_row_html(deal: dict, *, highlight_micro: bool) -> str:
     is_oneway = deal.get("mode") == "oneway"
     arrow = "→" if is_oneway else "⇄"
     nights = deal.get("nights") or 0
-    nights_badge_bg = "#fef0e6" if highlight_micro else "#f1f5f9"
-    nights_badge_fg = "#b83b0e" if highlight_micro else "#475569"
+    is_one_night = (not is_oneway) and nights == 1
+    nights_badge_bg = "#c44112" if (highlight_micro and is_one_night) else ("#fef0e6" if highlight_micro else "#f1f5f9")
+    nights_badge_fg = "#ffffff" if (highlight_micro and is_one_night) else ("#b83b0e" if highlight_micro else "#475569")
     nights_label = (
         "Lot w 1 stronę"
         if is_oneway
@@ -353,13 +354,13 @@ def _render_deal_row_html(deal: dict, *, highlight_micro: bool) -> str:
         else ""
     )
     price_color = "#c44112" if (highlight_micro or deal.get("deal_tier") == "extreme") else "#111822"
-    row_bg = "#fffcfa" if highlight_micro else "#ffffff"
+    row_bg = "#fff7f2" if (highlight_micro and is_one_night) else ("#fffcfa" if highlight_micro else "#ffffff")
 
     return f"""
     <tr style="background:{row_bg};">
       <td style="padding:12px 14px;border-bottom:1px solid #e6e8e3;vertical-align:top;">
         <div style="font-size:15px;font-weight:800;color:#111822;line-height:1.25;">
-          {_esc(deal['city'])} <span style="font-family:monospace;font-size:12px;font-weight:600;color:#64748b;">POZ {arrow} {_esc(deal['iata'])}</span>
+          <a href="{_esc(deal['booking_url'])}" target="_blank" style="color:#111822;text-decoration:none;">{_esc(deal['city'])}</a> <span style="font-family:monospace;font-size:12px;font-weight:600;color:#64748b;">POZ {arrow} {_esc(deal['iata'])}</span>
         </div>
         <div style="margin-top:5px;">
           <span style="display:inline-block;padding:2px 7px;border-radius:5px;background:{air_bg};color:{air_fg};font-size:11px;font-weight:700;">{_esc(deal['airline'])}</span>{wdc_tag}

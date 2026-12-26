@@ -42,8 +42,8 @@
   <main class="container main-content">
     <!-- Quick presets -->
     <section class="presets-bar" aria-label="Szybkie scenariusze wyszukiwania">
-      <button type="button" class="preset-chip preset-highlight" data-preset="frisat_micro" id="presetFriSatMicro">⚡ Pt/Sob · 1–2 noce</button>
-      <button type="button" class="preset-chip is-active" data-preset="citybreak" id="presetCitybreak">City break · 2–5 dni</button>
+      <button type="button" class="preset-chip preset-highlight is-active" data-preset="frisat_micro" id="presetFriSatMicro">⚡ Pt/Sob · 1–2 noce</button>
+      <button type="button" class="preset-chip" data-preset="citybreak" id="presetCitybreak">City break · 2–5 dni</button>
       <button type="button" class="preset-chip" data-preset="weekend" id="presetWeekend">Weekend · Czw/Pt → Nd/Pn</button>
       <button type="button" class="preset-chip" data-preset="extreme" id="presetExtreme">Ekstremalne ≤ 180 zł</button>
       <button type="button" class="preset-chip" data-preset="vacation" id="presetVacation">Dłuższy wyjazd · 6–10 dni</button>
@@ -75,9 +75,9 @@
         <div class="field field-days" id="daysField">
           <label>Długość pobytu (noce)</label>
           <div class="range-pair">
-            <input type="number" id="minDaysInput" min="1" max="21" value="2" aria-label="Minimalna liczba nocy" />
+            <input type="number" id="minDaysInput" min="1" max="21" value="1" aria-label="Minimalna liczba nocy" />
             <span class="range-sep">–</span>
-            <input type="number" id="maxDaysInput" min="1" max="30" value="5" aria-label="Maksymalna liczba nocy" />
+            <input type="number" id="maxDaysInput" min="1" max="30" value="2" aria-label="Maksymalna liczba nocy" />
           </div>
         </div>
 
@@ -98,8 +98,8 @@
         <div class="field">
           <label for="sortSelect">Sortowanie</label>
           <select id="sortSelect">
-            <option value="price" selected>Najniższa cena</option>
-            <option value="weekend_first">Pt/Sob (1–2 noce) najpierw</option>
+            <option value="one_night_first" selected>1 noc najpierw, potem najtańsze</option>
+            <option value="price">Najniższa cena (wszystkie)</option>
             <option value="discount">Największy rabat vs mediana</option>
             <option value="per_km">Najtaniej za 1000 km</option>
             <option value="date">Najwcześniejszy wylot</option>
