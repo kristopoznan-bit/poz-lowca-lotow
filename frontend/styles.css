@@ -1545,9 +1545,28 @@ html, body {
   gap: 5px;
 }
 
+.deal-row .mix-btn-group {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
 .mix-btn-group .btn-book {
-  padding: 7px 10px;
+  padding: 5px 10px;
   font-size: 12px;
+}
+
+.deal-pricing {
+  min-width: 0;
+}
+
+.leg-price {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.leg-time {
+  white-space: nowrap;
 }
 
 .inline-select {
