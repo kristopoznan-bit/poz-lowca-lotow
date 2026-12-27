@@ -45,13 +45,14 @@ def main() -> None:
         )
         print(f"Status: {'OK' if res['ok'] else ('POMINIĘTO' if res.get('skipped') else 'BŁĄD')} ({res['channel']})")
         print(f"Temat: {res['subject']}")
-        print(f"Pt/Sob 1-2 noce: {res['micro_count']} | Pozostałe RT: {res['other_count']} | W 1 stronę: {res.get('oneway_count', 0)}")
+        print(f"Pt/Sob → Nd/Pn: {res['micro_count']} | Mega (-50%+): {res.get('mega_count', 0)} | Pozostałe RT: {res['other_count']} | W 1 stronę: {res.get('oneway_count', 0)}")
         print(f"Komunikat: {res['message']}")
     else:
         digest = build_alert_digest(run_cfg, force_refresh=True, respect_only_new=bool(args.only_new))
         print(f"Temat: {digest['subject']}")
-        print(f"Próg: < {args.max_one_way} zł w 1 stronę")
-        print(f"Wyróżnione Pt/Sob (1-2 noce): {digest['micro_count']} (od {digest['cheapest_micro']} zł)")
+        print(f"Próg: < {args.max_one_way} zł w 1 stronę + Mega u innych przewoźników (-50%+)")
+        print(f"Wyróżnione Pt/Sob → Nd/Pn: {digest['micro_count']} (od {digest['cheapest_micro']} zł)")
+        print(f"Mega oferty (-50%+): {digest.get('mega_count', 0)} (od {digest.get('cheapest_mega')} zł)")
         print(f"Pozostałe city breaki: {digest['other_count']} (od {digest['cheapest_other']} zł)")
         print(f"Dodatkowe w 1 stronę: {digest['oneway_count']} (od {digest['cheapest_oneway']} zł)")
         if args.preview_html:

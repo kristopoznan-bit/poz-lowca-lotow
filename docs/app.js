@@ -35,7 +35,7 @@
     soonestMode: "micro", // "micro" (Pt/Sob->Nd/Pn) | "all" (dowolne 1-3 noce)
     selectedWeekend: "auto", // "auto" (1st upcoming with deals) | "soonest3" | "YYYY-MM-DD" (Friday ISO)
     filterListByWeekend: false,
-    megaFilter: "all", // "all" | "fraction" | "legacy" | "cieple" | "charter"
+    megaFilter: "fraction", // Domyślnie tylko -50%+ (ułamek ceny); dostępne też: "legacy" | "cieple" | "charter" | "all"
     megaQuery: "",
     megaSort: "discount",
     deals: [],
@@ -952,15 +952,17 @@
   function renderMegaTeaser() {
     const md = state.snapshot?.mega_deals;
     const deals = md?.deals || [];
+    const fracDeals = deals.filter((d) => d.tier === "fraction" && (d.discount_pct || 0) >= 50);
     if (el.megaNavBadge) {
-      el.megaNavBadge.textContent = deals.length ? String(deals.length) : "0";
+      el.megaNavBadge.textContent = fracDeals.length ? `${fracDeals.length} (-50%+)` : String(deals.length);
     }
     if (!el.megaTeaser || !el.megaTeaserItems) return;
-    if (!deals.length) {
+    const teaserList = fracDeals.length ? fracDeals : deals;
+    if (!teaserList.length) {
       el.megaTeaser.hidden = true;
       return;
     }
-    const highlights = deals.slice(0, 3);
+    const highlights = teaserList.slice(0, 3);
     el.megaTeaserItems.innerHTML = highlights
       .map(
         (d) =>
@@ -1403,10 +1405,13 @@
   }
 
   function openAlertsDrawer() {
-    const micro = computeDeals({ mode: "roundtrip", friSatMicroOnly: true, under120Only: true, extremeOnly: false, includeMix: true, minHours: 0, perRoute: true, sort: "one_night_first", query: "", airline: "all", maxPrice: "", limit: 30 }).deals.slice(0, 15);
-    const other = computeDeals({ mode: "roundtrip", minDays: 1, maxDays: 3, friSatMicroOnly: false, under120Only: true, extremeOnly: false, includeMix: true, minHours: 0, perRoute: true, sort: "one_night_first", query: "", airline: "all", maxPrice: "", limit: 30 }).deals
+    const micro = computeDeals({ mode: "roundtrip", friSatMicroOnly: true, under120Only: true, extremeOnly: false, includeMix: true, minHours: 0, perRoute: true, sort: "one_night_first", query: "", airline: "all", maxPrice: "", weekendFriday: null, limit: 30 }).deals.slice(0, 15);
+    const other = computeDeals({ mode: "roundtrip", minDays: 1, maxDays: 3, friSatMicroOnly: false, under120Only: true, extremeOnly: false, includeMix: true, minHours: 0, perRoute: true, sort: "one_night_first", query: "", airline: "all", maxPrice: "", weekendFriday: null, limit: 30 }).deals
       .filter((d) => !d.is_fri_sat_micro)
       .slice(0, 10);
+    const megaFrac = (state.snapshot?.mega_deals?.deals || [])
+      .filter((d) => (d.discount_pct || 0) >= 50)
+      .slice(0, 8);
 
     const microRows = micro.length
       ? micro
@@ -1430,16 +1435,36 @@
           .join("")
       : `<p class="empty-sub">Aktualnie brak ofert Pt/Sob → Nd/Pn poniżej 120 zł w 1 stronę.</p>`;
 
+    const megaRows = megaFrac.length
+      ? megaFrac
+          .map(
+            (d) => `
+          <div class="combo-row" style="border-color:#b7e4cf;background:#f6fdf9;">
+            <div>
+              <div class="combo-dates">
+                <span class="mega-tier-pill is-fraction" style="margin-right:6px;">🔥 -${d.discount_pct}%</span>${esc(d.city)} (${esc(d.iata)})
+              </div>
+              <div class="combo-sub mono">${esc(d.outbound_label)}${d.inbound_label ? ` → ${esc(d.inbound_label)}` : ""} · ${esc(d.airline)}${d.typical_price_pln ? ` · zamiast ~${formatPln(d.typical_price_pln)}` : ""}</div>
+            </div>
+            <div class="combo-right">
+              <strong class="combo-price" style="color:var(--hot);">${formatPln(d.price_pln)}</strong>
+              <a href="${esc(d.booking_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-book">Sprawdź ↗</a>
+            </div>
+          </div>`
+          )
+          .join("")
+      : `<p class="empty-sub">Brak obecnie mega ofert innych przewoźników z rabatem -50%+.</p>`;
+
     el.alertsDrawerBody.innerHTML = `
       <div class="alerts-note">
-        <strong>Reguła alertów Gmail:</strong> workflow <strong>GitHub Actions</strong> co 3 godziny skanuje wszystkie 47 tras z Poznania (Ryanair + Wizz Air + Mix) i wysyła maila na <strong>kristopoznan@gmail.com</strong> <strong>tylko wtedy, gdy cena biletu spadnie poniżej 120 zł w 1 stronę</strong> — na samej górze z <strong>wylotem Pt/Sob → powrót Nd/Pn (1 nocleg najpierw)</strong> i liczbą godzin w mieście.
+        <strong>Reguła alertów Gmail:</strong> workflow <strong>GitHub Actions</strong> co 3 godziny skanuje wszystkie 47 tras z Poznania (Ryanair + Wizz Air + Mix) oraz innych przewoźników/czartery i wysyła maila na <strong>kristopoznan@gmail.com</strong> dla lotów <strong>poniżej 120 zł w 1 stronę</strong> (na górze <strong>Pt/Sob → Nd/Pn</strong>, 1 nocleg najpierw) oraz <strong>osobnego bloku 💎 Mega Oferty innych przewoźników (-50%+)</strong>.
       </div>
       <div class="alerts-form">
         <div style="font-size:13.5px;font-weight:700;color:var(--ink);">Aktywacja automatycznej wysyłki z GitHub Actions (1 minuta):</div>
         <ol style="margin:0;padding-left:18px;font-size:13px;color:var(--ink-secondary);line-height:1.6;">
           <li>Utwórz Hasło aplikacji w koncie Google (<a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer">myaccount.google.com/apppasswords</a>).</li>
           <li>Dodaj 2 sekrety w repozytorium: <code>POZ_SMTP_USER</code> (<code>kristopoznan@gmail.com</code>) oraz <code>POZ_SMTP_APP_PASSWORD</code>.</li>
-          <li>Gotowe — GitHub co 3h odświeży ten panel i wyśle maila, gdy pojawi się nowa okazja &lt; 120 zł/str.</li>
+          <li>Gotowe — GitHub co 3h odświeży ten panel i wyśle maila, gdy pojawi się nowa okazja &lt; 120 zł/str. lub mega oferta -50%+.</li>
         </ol>
         <div class="alerts-actions" style="justify-content:flex-start;">
           <a href="${REPO_URL}/settings/secrets/actions" target="_blank" rel="noopener noreferrer" class="btn btn-primary">Dodaj sekrety w GitHub ↗</a>
@@ -1447,8 +1472,12 @@
         </div>
       </div>
       <div>
-        <h3 class="drawer-section-title">⚡ Aktualnie kwalifikujące się Pt/Sob → Nd/Pn (1 noc najpierw, &lt; 120 zł/str.): ${micro.length}</h3>
+        <h3 class="drawer-section-title">⚡ Aktualnie kwalifikujące się Pt/Sob → Nd/Pn (&lt; 120 zł/str.): ${micro.length}</h3>
         <div class="combo-list">${microRows}</div>
+      </div>
+      <div>
+        <h3 class="drawer-section-title" style="color:#0d7448;">💎 Blok w mailu · Inni przewoźnicy za ułamek ceny (-50%+): ${megaFrac.length}</h3>
+        <div class="combo-list">${megaRows}</div>
       </div>
       <div class="empty-sub">Ponadto ${other.length} kierunków w pozostałe dni tygodnia (1–3 noce) ma oba odcinki poniżej 120 zł.</div>
     `;

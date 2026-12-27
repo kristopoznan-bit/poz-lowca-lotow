@@ -143,10 +143,8 @@ def _typical_roundtrip_pln(distance_km: int, is_legacy: bool, is_charter: bool) 
 
 
 def _classify_mega(discount_pct: int, distance_km: int, pln_per_1000km: Optional[float], is_legacy: bool) -> Optional[str]:
-    """Return 'fraction' (ułamek ceny) or 'mega', or None if not a genuine mega deal."""
-    if discount_pct >= 52:
-        return "fraction"
-    if distance_km >= 2400 and pln_per_1000km is not None and pln_per_1000km <= 125 and discount_pct >= 45:
+    """Return 'fraction' (ułamek ceny -50%+) or 'mega', or None if not a genuine mega deal."""
+    if discount_pct >= 50:
         return "fraction"
     if discount_pct >= 40:
         return "mega"

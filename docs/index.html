@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111822'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='monospace' font-weight='700' font-size='22'%3EPOZ%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./styles.css?v=20261227-6" />
+  <link rel="stylesheet" href="./styles.css?v=20261227-7" />
 </head>
 <body>
   <header class="topbar">
@@ -285,11 +285,11 @@
 
         <div class="mega-toolbar">
           <div class="mega-filter-chips" id="megaFilterChips" role="tablist" aria-label="Filtr mega ofert">
-            <button type="button" class="mega-chip is-active" data-mega-filter="all">Wszystkie mega</button>
-            <button type="button" class="mega-chip mega-chip-hot" data-mega-filter="fraction">🔥 Ułamek ceny (-50%+)</button>
+            <button type="button" class="mega-chip mega-chip-hot is-active" data-mega-filter="fraction">🔥 Ułamek ceny (-50%+)</button>
             <button type="button" class="mega-chip" data-mega-filter="legacy">✈️ Renomowane linie (LOT / LH / KLM / SAS)</button>
             <button type="button" class="mega-chip" data-mega-filter="cieple">🌴 Ciepłe &amp; Dalekie</button>
             <button type="button" class="mega-chip" data-mega-filter="charter">🧳 Czartery / Radar</button>
+            <button type="button" class="mega-chip" data-mega-filter="all">Wszystkie mega (-36%+)</button>
           </div>
 
           <div class="mega-search-sort">
@@ -331,7 +331,7 @@
   <aside class="route-drawer alerts-drawer" id="alertsDrawer" aria-hidden="true" aria-labelledby="alertsDrawerTitle">
     <div class="drawer-header">
       <div>
-        <div class="drawer-kicker">GITHUB ACTIONS · ALERTY GMAIL (&lt; 120 ZŁ / STR.)</div>
+        <div class="drawer-kicker">GITHUB ACTIONS · ALERTY GMAIL (&lt; 120 ZŁ / STR. + MEGA -50%+)</div>
         <h2 class="drawer-title" id="alertsDrawerTitle">Automatyczne alerty na Gmaila</h2>
       </div>
       <button type="button" class="icon-close" id="alertsCloseBtn" aria-label="Zamknij panel alertów">✕</button>
@@ -347,6 +347,6 @@
     </div>
   </footer>
 
-  <script src="./app.js?v=20261227-6"></script>
+  <script src="./app.js?v=20261227-7"></script>
 </body>
 </html>

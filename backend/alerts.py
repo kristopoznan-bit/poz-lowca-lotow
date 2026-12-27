@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from .engine import engine
+from .mega_deals import fetch_all_mega_deals
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = BASE_DIR / "alerts_config.json"
@@ -41,6 +42,9 @@ class AlertConfig:
     max_micro_items: int = 15
     max_other_items: int = 12
     max_oneway_items: int = 10
+    include_mega_fraction: bool = True  # Osobny blok: inni przewoźnicy za ułamek ceny (-50%+)
+    mega_min_discount_pct: int = 50
+    max_mega_items: int = 8
     only_new_deals: bool = False       # Przy auto-monitorze pomijaj już wysłane
     auto_enabled: bool = False
     interval_hours: int = 12
@@ -242,33 +246,59 @@ def build_alert_digest(
         oneway_deals = [d for d in oneway_deals if _is_new_or_cheaper(d, sent_map)]
     oneway_deals = oneway_deals[: cfg.max_oneway_items]
 
+    mega_deals: List[dict] = []
+    if cfg.include_mega_fraction:
+        try:
+            snap_lowcost = engine.get_snapshot(months=cfg.months, force_refresh=False)
+            lowcost_iatas = {meta.iata for meta in snap_lowcost.routes.values()}
+            mega_raw = fetch_all_mega_deals(lowcost_iatas=lowcost_iatas).get("deals") or []
+            for md in mega_raw:
+                if int(md.get("discount_pct") or 0) < int(cfg.mega_min_discount_pct):
+                    continue
+                if respect_only_new and cfg.only_new_deals:
+                    prev = sent_map.get(md["id"])
+                    if prev is not None and float(md["price_pln"]) > float(prev) - 25.0:
+                        continue
+                mega_deals.append(md)
+            mega_deals = mega_deals[: cfg.max_mega_items]
+        except Exception:
+            mega_deals = []
+
     cheapest_micro = micro_deals[0]["total_price"] if micro_deals else None
     cheapest_other = other_deals[0]["total_price"] if other_deals else None
     cheapest_oneway = oneway_deals[0]["total_price"] if oneway_deals else None
+    cheapest_mega = mega_deals[0]["price_pln"] if mega_deals else None
     overall_cheapest = min(
         [p for p in (cheapest_micro, cheapest_other, cheapest_oneway) if p is not None],
         default=None,
     )
 
     # Build crisp Polish email subject
+    mega_suffix = f" + 💎 {len(mega_deals)} mega (-{cfg.mega_min_discount_pct}%+)" if mega_deals else ""
     if micro_deals:
         top = micro_deals[0]
         rest = len(micro_deals) - 1
         rest_str = f" i {rest} innych weekendów" if rest > 0 else ""
         subject = (
             f"⚡ POZ < {_fmt_pln(max_ow)}/str: Pt/Sob → Nd/Pn od {_fmt_pln(top['total_price'])} "
-            f"({top['city']}){rest_str}"
+            f"({top['city']}){rest_str}{mega_suffix}"
         )
     elif other_deals:
         top = other_deals[0]
         subject = (
             f"🔥 POZ < {_fmt_pln(max_ow)}/str: tanie loty z Poznania od {_fmt_pln(top['total_price'])} "
-            f"— {top['city']}"
+            f"— {top['city']}{mega_suffix}"
         )
     elif oneway_deals:
         top = oneway_deals[0]
         subject = (
-            f"✈️ POZ w 1 stronę < {_fmt_pln(max_ow)}: {top['city']} za {_fmt_pln(top['total_price'])}"
+            f"✈️ POZ w 1 stronę < {_fmt_pln(max_ow)}: {top['city']} za {_fmt_pln(top['total_price'])}{mega_suffix}"
+        )
+    elif mega_deals:
+        top_m = mega_deals[0]
+        subject = (
+            f"💎 POZ Ułamek ceny (-{top_m['discount_pct']}%): {top_m['city']} za {_fmt_pln(top_m['price_pln'])} "
+            f"({top_m['airline']})"
         )
     else:
         subject = f"POZ Łowca Lotów — brak nowych ofert poniżej {_fmt_pln(max_ow)} w 1 stronę"
@@ -279,6 +309,7 @@ def build_alert_digest(
         micro_deals=micro_deals,
         other_deals=other_deals,
         oneway_deals=oneway_deals,
+        mega_deals=mega_deals,
     )
 
     return {
@@ -288,14 +319,17 @@ def build_alert_digest(
         "micro_count": len(micro_deals),
         "other_count": len(other_deals),
         "oneway_count": len(oneway_deals),
-        "total_count": len(micro_deals) + len(other_deals) + len(oneway_deals),
+        "mega_count": len(mega_deals),
+        "total_count": len(micro_deals) + len(other_deals) + len(oneway_deals) + len(mega_deals),
         "cheapest_micro": cheapest_micro,
         "cheapest_other": cheapest_other,
         "cheapest_oneway": cheapest_oneway,
+        "cheapest_mega": cheapest_mega,
         "overall_cheapest": overall_cheapest,
         "micro_deals": micro_deals,
         "other_deals": other_deals,
         "oneway_deals": oneway_deals,
+        "mega_deals": mega_deals,
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     }
 
@@ -421,6 +455,53 @@ def _render_deal_row_html(deal: dict, *, highlight_micro: bool) -> str:
     """
 
 
+def _render_mega_row_html(deal: dict) -> str:
+    disc = int(deal.get("discount_pct") or 0)
+    typ = deal.get("typical_price_pln")
+    typ_html = (
+        f'<div style="font-size:11px;color:#64748b;text-decoration:line-through;font-family:monospace;">~{_esc(_fmt_pln(float(typ)))}</div>'
+        if typ
+        else ""
+    )
+    dates_str = (
+        f"{deal.get('outbound_label', '')} → {deal.get('inbound_label', '')}"
+        if deal.get("inbound_label")
+        else str(deal.get("outbound_label") or "")
+    )
+    nights = deal.get("nights")
+    nights_str = f" · {_fmt_nights_short(int(nights))}" if nights else ""
+    note_str = deal.get("note") or deal.get("source") or ""
+    return f"""
+    <tr style="background:#f6fdf9;">
+      <td style="padding:12px 14px;border-bottom:1px solid #d7ece1;vertical-align:top;">
+        <div style="font-size:15px;font-weight:800;color:#111822;line-height:1.25;">
+          <a href="{_esc(deal['booking_url'])}" target="_blank" style="color:#111822;text-decoration:none;">{_esc(deal['city'])}</a>
+          <span style="font-family:monospace;font-size:12px;font-weight:600;color:#64748b;">POZ ⇄ {_esc(deal.get('iata', ''))}</span>
+        </div>
+        <div style="margin-top:5px;">
+          <span style="display:inline-block;padding:2px 7px;border-radius:5px;background:#c44112;color:#ffffff;font-family:monospace;font-size:11px;font-weight:800;">🔥 -{disc}%</span>
+          <span style="display:inline-block;margin-left:4px;padding:2px 7px;border-radius:5px;background:#eaf8f1;color:#0d7448;font-size:11px;font-weight:700;">{_esc(deal.get('airline', ''))}</span>
+        </div>
+      </td>
+      <td style="padding:12px 14px;border-bottom:1px solid #d7ece1;vertical-align:top;">
+        <div style="font-size:13px;color:#111822;font-weight:700;line-height:1.45;">
+          {_esc(dates_str)}{_esc(nights_str)}
+        </div>
+        <div style="font-size:11.5px;color:#475569;margin-top:3px;">
+          {_esc(deal.get('country', ''))}{f' · {_esc(note_str)}' if note_str else ''}
+        </div>
+      </td>
+      <td style="padding:12px 14px;border-bottom:1px solid #d7ece1;vertical-align:middle;text-align:right;white-space:nowrap;">
+        {typ_html}
+        <div style="font-family:monospace;font-size:18px;font-weight:800;color:#c44112;">{_esc(_fmt_pln(float(deal['price_pln'])))}</div>
+        <div style="margin-top:6px;">
+          <a href="{_esc(deal['booking_url'])}" target="_blank" style="display:inline-block;padding:6px 11px;border-radius:7px;background:#0d7448;color:#ffffff;font-size:12px;font-weight:700;text-decoration:none;">Sprawdź ↗</a>
+        </div>
+      </td>
+    </tr>
+    """
+
+
 def _render_email_html(
     *,
     cfg: AlertConfig,
@@ -428,7 +509,9 @@ def _render_email_html(
     micro_deals: List[dict],
     other_deals: List[dict],
     oneway_deals: List[dict],
+    mega_deals: Optional[List[dict]] = None,
 ) -> str:
+    mega_deals = mega_deals or []
     now_pl = datetime.datetime.now().strftime("%d.%m.%Y, godz. %H:%M")
     ow_limit_str = _fmt_pln(cfg.max_one_way_price)
 
@@ -460,6 +543,35 @@ def _render_email_html(
         """
     else:
         micro_section = ""
+
+    if mega_deals:
+        mega_rows = "".join(_render_mega_row_html(d) for d in mega_deals)
+        mega_section = f"""
+        <div style="margin:0 0 24px;border:2px solid #0d7448;border-radius:14px;overflow:hidden;background:#ffffff;">
+          <div style="background:#14281d;color:#ffffff;padding:14px 18px;">
+            <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#6ee7b7;">
+              💎 Inni przewoźnicy i czartery z Poznania (POZ) · rabat min. -{cfg.mega_min_discount_pct}%
+            </div>
+            <div style="font-size:18px;font-weight:800;margin-top:3px;">
+              Mega Oferty za ułamek ceny (LOT, LH, KLM, SAS, czartery, składaki)
+            </div>
+          </div>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+            <thead>
+              <tr style="background:#eaf8f1;">
+                <th align="left" style="padding:9px 14px;font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:#0d7448;border-bottom:1px solid #b7e4cf;">Kierunek i przewoźnik</th>
+                <th align="left" style="padding:9px 14px;font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:#0d7448;border-bottom:1px solid #b7e4cf;">Termin</th>
+                <th align="right" style="padding:9px 14px;font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:#0d7448;border-bottom:1px solid #b7e4cf;">Cena mega</th>
+              </tr>
+            </thead>
+            <tbody>
+              {mega_rows}
+            </tbody>
+          </table>
+        </div>
+        """
+    else:
+        mega_section = ""
 
     if other_deals:
         other_rows = "".join(_render_deal_row_html(d, highlight_micro=False) for d in other_deals)
@@ -512,21 +624,30 @@ def _render_email_html(
     else:
         oneway_section = ""
 
+    mega_pill_html = (
+        f'<span style="display:inline-block;background:#0d7448;color:#ffffff;padding:4px 10px;border-radius:999px;font-weight:700;margin-right:8px;">'
+        f'💎 Inni przewoźnicy (-{cfg.mega_min_discount_pct}%+): {len(mega_deals)}'
+        f'</span>'
+        if mega_deals
+        else ""
+    )
+
     return f"""<!DOCTYPE html>
 <html lang="pl">
 <head><meta charset="UTF-8" /></head>
 <body style="margin:0;padding:0;background:#f3f5f1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111822;">
   <div style="max-width:680px;margin:0 auto;padding:24px 14px;">
     <div style="background:#111822;color:#ffffff;border-radius:14px;padding:18px 22px;">
-      <div style="font-family:monospace;font-size:12px;font-weight:700;letter-spacing:0.08em;color:#93c5fd;">POZ · ŁOWCA LOTÓW · PRÓG &lt; {_esc(ow_limit_str)} W 1 STRONĘ</div>
+      <div style="font-family:monospace;font-size:12px;font-weight:700;letter-spacing:0.08em;color:#93c5fd;">POZ · ŁOWCA LOTÓW · &lt; {_esc(ow_limit_str)}/STR. + MEGA -{cfg.mega_min_discount_pct}%+</div>
       <h1 style="margin:6px 0 4px;font-size:21px;font-weight:800;line-height:1.25;">Ekstremalnie tanie loty z Poznania (POZ)</h1>
       <div style="font-size:13px;color:#cbd5e1;">
-        Przeskanowano {meta.get('ryanair_routes', 0)} tras Ryanair i {meta.get('wizzair_routes', 0)} tras Wizz Air · zakres {cfg.months} mies. · {now_pl}
+        Przeskanowano {meta.get('ryanair_routes', 0)} tras Ryanair, {meta.get('wizzair_routes', 0)} tras Wizz Air oraz innych przewoźników i czartery · {now_pl}
       </div>
-      <div style="margin-top:12px;font-size:13px;">
+      <div style="margin-top:12px;font-size:13px;line-height:2;">
         <span style="display:inline-block;background:#c44112;color:#ffffff;padding:4px 10px;border-radius:999px;font-weight:700;margin-right:8px;">
-          ⚡ Pt/Sob (1–2 noce): {len(micro_deals)} okazji
+          ⚡ Pt/Sob → Nd/Pn: {len(micro_deals)} okazji
         </span>
+        {mega_pill_html}
         <span style="display:inline-block;background:#1e293b;color:#e2e8f0;padding:4px 10px;border-radius:999px;font-weight:600;">
           Pozostałe &lt; {_esc(ow_limit_str)}/str: {len(other_deals) + len(oneway_deals)}
         </span>
@@ -534,12 +655,13 @@ def _render_email_html(
     </div>
 
     {micro_section}
+    {mega_section}
     {other_section}
     {oneway_section}
 
     <div style="font-size:11.5px;color:#64748b;text-align:center;line-height:1.5;padding:4px 10px;">
-      Alert wysyłany wyłącznie gdy cena biletu spada poniżej {_esc(ow_limit_str)} w 1 stronę.<br/>
-      Ceny pobrane na żywo z kalendarzy Ryanair i Wizz Air (1 dorosły, mały bagaż podręczny).
+      Alert wysyłany wyłącznie dla lotów Ryanair/Wizz Air poniżej {_esc(ow_limit_str)} w 1 stronę oraz mega ofert innych przewoźników (min. -{cfg.mega_min_discount_pct}%).<br/>
+      <a href="https://kristopoznan-bit.github.io/poz-lowca-lotow/" target="_blank" style="color:#0c4fb3;">Otwórz pełny panel POZ Łowca Lotów ↗</a>
     </div>
   </div>
 </body>
@@ -641,10 +763,11 @@ def send_alert_now(
             "ok": False,
             "skipped": True,
             "channel": detect_delivery_channel()["channel"],
-            "message": f"Brak nowych ofert poniżej {_fmt_pln(cfg.max_one_way_price)} w 1 stronę — nie wysłano maila.",
+            "message": f"Brak nowych ofert poniżej {_fmt_pln(cfg.max_one_way_price)} w 1 stronę ani mega ofert (-{cfg.mega_min_discount_pct}%+) — nie wysłano maila.",
             "micro_count": 0,
             "other_count": 0,
             "oneway_count": 0,
+            "mega_count": 0,
             "subject": digest["subject"],
         }
 
@@ -661,6 +784,8 @@ def send_alert_now(
         sent_deals = state.get("sent_deals") or {}
         for d in digest["micro_deals"] + digest["other_deals"] + digest["oneway_deals"]:
             sent_deals[d["id"]] = d["total_price"]
+        for md in digest.get("mega_deals") or []:
+            sent_deals[md["id"]] = md["price_pln"]
         state["sent_deals"] = sent_deals
         state["last_sent_at"] = now_iso
         if not as_draft:
@@ -678,6 +803,7 @@ def send_alert_now(
         "micro_count": digest["micro_count"],
         "other_count": digest["other_count"],
         "oneway_count": digest["oneway_count"],
+        "mega_count": digest.get("mega_count", 0),
     }
 
 
