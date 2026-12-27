@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111822'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='monospace' font-weight='700' font-size='22'%3EPOZ%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./styles.css?v=20261226-5" />
+  <link rel="stylesheet" href="./styles.css?v=20261227-6" />
 </head>
 <body>
   <header class="topbar">
@@ -18,7 +18,7 @@
         <div class="brand-code" aria-hidden="true">POZ</div>
         <div>
           <h1 class="brand-title">Łowca Lotów · Poznań</h1>
-          <p class="brand-sub">Bezpośrednie okazje Ryanair &amp; Wizz Air z lotniska Poznań-Ławica</p>
+          <p class="brand-sub">Tanie weekendy RYR + WZZ oraz mega okazje u innych przewoźników z Poznania</p>
         </div>
       </div>
 
@@ -40,35 +40,70 @@
   </header>
 
   <main class="container main-content">
-    <!-- Quick presets -->
-    <section class="presets-bar" aria-label="Szybkie scenariusze wyszukiwania">
-      <button type="button" class="preset-chip preset-highlight is-active" data-preset="frisat_micro" id="presetFriSatMicro">⚡ Pt/Sob → Nd/Pn (1–3 noce)</button>
-      <button type="button" class="preset-chip" data-preset="soonest3" id="presetSoonest3">🔥 Najbliższe 3 weekendy</button>
-      <button type="button" class="preset-chip" data-preset="under120" id="presetUnder120">💸 &lt; 120 zł / str. (Pt/Sob → Nd/Pn)</button>
-      <button type="button" class="preset-chip" data-preset="citybreak" id="presetCitybreak">Dowolne dni · 1–3 noce</button>
-      <button type="button" class="preset-chip" data-preset="vacation" id="presetVacation">Dłuższy · 4–7 nocy</button>
-      <button type="button" class="preset-chip" data-preset="oneway" id="presetOneway">W jedną stronę</button>
-    </section>
+    <!-- Top-level mode switcher: Low-cost weekends vs Mega Oferty other airlines -->
+    <nav class="section-switcher" aria-label="Tryb wyszukiwarki">
+      <button type="button" class="section-tab is-active" id="sectionTabLowcost" data-section="lowcost">
+        <span class="section-tab-title">✈️ Weekendy &amp; Tanie linie</span>
+        <span class="section-tab-sub">Ryanair + Wizz Air + Mix</span>
+      </button>
+      <button type="button" class="section-tab section-tab-mega" id="sectionTabMega" data-section="mega">
+        <span class="section-tab-title">💎 Mega Oferty · Inni przewoźnicy <span class="mega-nav-badge" id="megaNavBadge">—</span></span>
+        <span class="section-tab-sub">Tylko ułamek ceny: LOT, LH, KLM, SAS, czartery</span>
+      </button>
+    </nav>
 
-    <!-- Spotlight: 3 soonest extreme weekend trips -->
-    <section class="soonest-spotlight" id="soonestSpotlight" aria-label="Najbliższe 3 weekendowe wypady w ekstremalnej cenie">
-      <div class="soonest-head">
-        <div class="soonest-title-wrap">
-          <h2 class="soonest-title">🔥 Najbliższe 3 weekendowe wypady w ekstremalnej cenie</h2>
-          <span class="soonest-sub">Wylot Pt/Sob → powrót Nd/Pn (maks. 3 noce) · Ryanair + Wizz Air + Mix</span>
+    <!-- ===================== SECTION 1: LOW-COST WEEKENDS ===================== -->
+    <div id="lowcostSection">
+      <!-- Slim teaser linking to other-airline fraction-of-price deals -->
+      <div class="mega-teaser" id="megaTeaser" hidden>
+        <div class="mega-teaser-left">
+          <span class="mega-teaser-pill">💎 INNI PRZEWOŹNICY · UŁAMEK CENY</span>
+          <span class="mega-teaser-items" id="megaTeaserItems"></span>
         </div>
-        <div class="soonest-toggle" role="group" aria-label="Zakres najbliższych 3 wylotów">
-          <button type="button" class="soonest-toggle-btn is-active" data-soonest-mode="micro" id="soonestModeMicro">Pt/Sob → Nd/Pn</button>
-          <button type="button" class="soonest-toggle-btn" data-soonest-mode="all" id="soonestModeAll">Dowolne dni (1–3 noce)</button>
-        </div>
+        <button type="button" class="mega-teaser-btn" id="megaTeaserBtn">Zobacz wszystkie mega oferty →</button>
       </div>
-      <div class="soonest-grid" id="soonestGrid">
-        <!-- Populated from snapshot.json -->
-      </div>
-    </section>
 
-    <!-- Main filter bar -->
-    <section class="filter-panel" aria-label="Filtry wyszukiwania">
+      <!-- Spotlight: Upcoming Weekend Picker + 3 Soonest Extreme Weekends -->
+      <section class="soonest-spotlight" id="soonestSpotlight" aria-label="Wspaniałe oferty na wybrany weekend">
+        <div class="soonest-head">
+          <div class="soonest-title-wrap">
+            <h2 class="soonest-title" id="spotlightTitle">⭐ Wspaniałe oferty na zbliżające się weekendy</h2>
+            <span class="soonest-sub" id="spotlightSub">Wybierz konkretny weekend (Pt/Sob → Nd/Pn, maks. 3 noce) lub najbliższe 3 okazje</span>
+          </div>
+          <div class="soonest-controls">
+            <label class="weekend-lock-toggle" id="weekendLockWrap" hidden title="Pokaż na liście poniżej tylko loty z wybranego weekendu">
+              <input type="checkbox" id="filterByWeekendCheck" />
+              <span>Filtruj listę na ten weekend</span>
+            </label>
+            <div class="soonest-toggle" id="soonestModeToggle" role="group" aria-label="Zakres najbliższych 3 wylotów">
+              <button type="button" class="soonest-toggle-btn is-active" data-soonest-mode="micro" id="soonestModeMicro">Pt/Sob → Nd/Pn</button>
+              <button type="button" class="soonest-toggle-btn" data-soonest-mode="all" id="soonestModeAll">Dowolne (1–3 noce)</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Horizontal strip of upcoming weekends -->
+        <div class="weekend-picker-bar" id="weekendPickerBar" role="tablist" aria-label="Wybierz konkretny weekend">
+          <!-- Populated dynamically from snapshot.json -->
+        </div>
+
+        <div class="soonest-grid" id="soonestGrid">
+          <!-- Populated from snapshot.json -->
+        </div>
+      </section>
+
+      <!-- Quick presets -->
+      <section class="presets-bar" aria-label="Szybkie scenariusze wyszukiwania">
+        <button type="button" class="preset-chip preset-highlight is-active" data-preset="frisat_micro" id="presetFriSatMicro">⚡ Pt/Sob → Nd/Pn (1–3 noce)</button>
+        <button type="button" class="preset-chip" data-preset="soonest3" id="presetSoonest3">🔥 Najbliższe 3 weekendy</button>
+        <button type="button" class="preset-chip" data-preset="under120" id="presetUnder120">💸 &lt; 120 zł / str. (Pt/Sob → Nd/Pn)</button>
+        <button type="button" class="preset-chip" data-preset="citybreak" id="presetCitybreak">Dowolne dni · 1–3 noce</button>
+        <button type="button" class="preset-chip" data-preset="vacation" id="presetVacation">Dłuższy · 4–7 nocy</button>
+        <button type="button" class="preset-chip" data-preset="oneway" id="presetOneway">W jedną stronę</button>
+      </section>
+
+      <!-- Main filter bar -->
+      <section class="filter-panel" aria-label="Filtry wyszukiwania">
       <div class="filter-grid">
         <div class="field">
           <label for="modeSelect">Typ lotu</label>
@@ -210,12 +245,70 @@
       </div>
     </div>
 
-    <!-- Deals list -->
-    <section class="deals-container" id="dealsContainer" aria-live="polite">
-      <div class="loading-state">
-        <div class="spinner" aria-hidden="true"></div>
-        <p class="loading-title">Wczytuję najnowszy skan lotów z Poznania (POZ)…</p>
-        <p class="loading-sub">Dane są automatycznie aktualizowane przez GitHub Actions co 3 godziny.</p>
+      <!-- Deals list -->
+      <section class="deals-container" id="dealsContainer" aria-live="polite">
+        <div class="loading-state">
+          <div class="spinner" aria-hidden="true"></div>
+          <p class="loading-title">Wczytuję najnowszy skan lotów z Poznania (POZ)…</p>
+          <p class="loading-sub">Dane są automatycznie aktualizowane przez GitHub Actions co 3 godziny.</p>
+        </div>
+      </section>
+    </div>
+
+    <!-- ===================== SECTION 2: MEGA OFERTY (INNI PRZEWOŹNICY) ===================== -->
+    <section id="megaSection" class="mega-section" hidden aria-label="Mega oferty u innych przewoźników z Poznania">
+      <div class="mega-hero">
+        <div class="mega-hero-top">
+          <div>
+            <span class="mega-kicker">TYLKO UŁAMEK CENY · BEZ RYANAIR I WIZZ AIR</span>
+            <h2 class="mega-hero-title">💎 Mega Oferty z Poznania (POZ) · Inni przewoźnicy i czartery</h2>
+            <p class="mega-hero-sub">
+              Odsiewamy zwykłe ceny i zostawiamy wyłącznie prawdziwe okazje <strong>-36% do -75% poniżej typowej ceny rynkowej</strong>:
+              LOT, Lufthansa, KLM, SAS, SWISS, Delta, United, czartery Rainbow/Enter Air (z bagażem 20 kg) oraz radar błędów cenowych z POZ.
+            </p>
+          </div>
+          <div class="mega-hero-stats">
+            <div class="mega-stat">
+              <span class="mega-stat-label">Ułamek ceny (-50%+)</span>
+              <strong class="mega-stat-val is-hot mono" id="megaStatFraction">—</strong>
+            </div>
+            <div class="mega-stat">
+              <span class="mega-stat-label">Wszystkie mega</span>
+              <strong class="mega-stat-val mono" id="megaStatTotal">—</strong>
+            </div>
+            <div class="mega-stat">
+              <span class="mega-stat-label">Największy rabat</span>
+              <strong class="mega-stat-val is-good mono" id="megaStatMaxDisc">—</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="mega-toolbar">
+          <div class="mega-filter-chips" id="megaFilterChips" role="tablist" aria-label="Filtr mega ofert">
+            <button type="button" class="mega-chip is-active" data-mega-filter="all">Wszystkie mega</button>
+            <button type="button" class="mega-chip mega-chip-hot" data-mega-filter="fraction">🔥 Ułamek ceny (-50%+)</button>
+            <button type="button" class="mega-chip" data-mega-filter="legacy">✈️ Renomowane linie (LOT / LH / KLM / SAS)</button>
+            <button type="button" class="mega-chip" data-mega-filter="cieple">🌴 Ciepłe &amp; Dalekie</button>
+            <button type="button" class="mega-chip" data-mega-filter="charter">🧳 Czartery / Radar</button>
+          </div>
+
+          <div class="mega-search-sort">
+            <div class="search-box mega-search-box">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="search" id="megaQueryInput" placeholder="Szukaj miasta, kraju lub linii (np. Teneryfa, LOT, Nowy Jork)…" autocomplete="off" />
+            </div>
+            <select id="megaSortSelect" class="inline-select" aria-label="Sortowanie mega ofert">
+              <option value="discount" selected>Największy rabat (%)</option>
+              <option value="price">Najniższa cena (zł)</option>
+              <option value="per_km">Najtaniej za 1000 km</option>
+              <option value="date">Najbliższy wylot</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div class="mega-grid" id="megaGrid" aria-live="polite">
+        <!-- Populated from snapshot.json -> mega_deals -->
       </div>
     </section>
   </main>
@@ -249,11 +342,11 @@
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <span>POZ Łowca Lotów · Auto-skan GitHub Actions co 3h (Ryanair + Wizz Air, 1 dorosły, bagaż podręczny).</span>
-      <span><a href="https://github.com/kristopoznan-bit/poz-lowca-lotow" target="_blank" rel="noopener noreferrer" style="color:inherit;">Repozytorium GitHub ↗</a> · Kliknięcie „Rezerwuj” przenosi na stronę przewoźnika.</span>
+      <span>POZ Łowca Lotów · Auto-skan GitHub Actions co 3h (Ryanair + Wizz Air + inni przewoźnicy i czartery z POZ).</span>
+      <span><a href="https://github.com/kristopoznan-bit/poz-lowca-lotow" target="_blank" rel="noopener noreferrer" style="color:inherit;">Repozytorium GitHub ↗</a> · Kliknięcie „Rezerwuj” przenosi bezpośrednio do oferty.</span>
     </div>
   </footer>
 
-  <script src="./app.js?v=20261226-5"></script>
+  <script src="./app.js?v=20261227-6"></script>
 </body>
 </html>

@@ -14,11 +14,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backend.engine import engine  # noqa: E402
+from backend.mega_deals import fetch_all_mega_deals  # noqa: E402
 
 
 def build_snapshot(months: int = 4, output_path: Path | None = None) -> Path:
     snap = engine.get_snapshot(months=months, force_refresh=True)
     routes_out = []
+    lowcost_iatas = {meta.iata for meta in snap.routes.values()}
 
     for key, meta in sorted(snap.routes.items(), key=lambda kv: (kv[1].city, kv[0][0])):
         cal = snap.calendars.get(key, {"outbound": [], "inbound": []})
@@ -62,8 +64,10 @@ def build_snapshot(months: int = 4, output_path: Path | None = None) -> Path:
             }
         )
 
+    mega_deals = fetch_all_mega_deals(lowcost_iatas=lowcost_iatas)
+
     payload = {
-        "schema_version": 1,
+        "schema_version": 2,
         "origin": "POZ",
         "origin_name": "Poznań-Ławica",
         "months": snap.months,
@@ -76,6 +80,7 @@ def build_snapshot(months: int = 4, output_path: Path | None = None) -> Path:
         "total_routes_scanned": len(snap.routes),
         "alert_one_way_threshold_pln": 120,
         "routes": routes_out,
+        "mega_deals": mega_deals,
     }
 
     target = output_path or (ROOT / "docs" / "data" / "snapshot.json")
@@ -87,8 +92,9 @@ def build_snapshot(months: int = 4, output_path: Path | None = None) -> Path:
     size_kb = target.stat().st_size / 1024.0
     print(
         f"Snapshot saved to {target} ({size_kb:.1f} KB) | "
-        f"{len(routes_out)} active routes ({snap.ryanair_routes_count} RYR + {snap.wizzair_routes_count} WZZ) "
-        f"in {snap.duration_sec:.2f}s"
+        f"{len(routes_out)} active routes ({snap.ryanair_routes_count} RYR + {snap.wizzair_routes_count} WZZ) + "
+        f"{mega_deals['total_count']} mega deals ({mega_deals['fraction_count']} fraction) "
+        f"in {snap.duration_sec + mega_deals['duration_sec']:.2f}s"
     )
     return target
 

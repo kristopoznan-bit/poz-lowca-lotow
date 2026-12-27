@@ -13,6 +13,7 @@
 
   const state = {
     snapshot: null,
+    activeSection: "lowcost", // "lowcost" | "mega"
     mode: "roundtrip",
     months: 3,
     minDays: 1,
@@ -32,6 +33,11 @@
     view: "per_route",
     activePreset: "frisat_micro",
     soonestMode: "micro", // "micro" (Pt/Sob->Nd/Pn) | "all" (dowolne 1-3 noce)
+    selectedWeekend: "auto", // "auto" (1st upcoming with deals) | "soonest3" | "YYYY-MM-DD" (Friday ISO)
+    filterListByWeekend: false,
+    megaFilter: "all", // "all" | "fraction" | "legacy" | "cieple" | "charter"
+    megaQuery: "",
+    megaSort: "discount",
     deals: [],
     meta: null,
     savedMap: loadSavedDeals(),
@@ -41,9 +47,30 @@
     statusDot: document.getElementById("statusDot"),
     statusText: document.getElementById("statusText"),
     openAlertsBtn: document.getElementById("openAlertsBtn"),
+    sectionTabLowcost: document.getElementById("sectionTabLowcost"),
+    sectionTabMega: document.getElementById("sectionTabMega"),
+    megaNavBadge: document.getElementById("megaNavBadge"),
+    lowcostSection: document.getElementById("lowcostSection"),
+    megaSection: document.getElementById("megaSection"),
+    megaTeaser: document.getElementById("megaTeaser"),
+    megaTeaserItems: document.getElementById("megaTeaserItems"),
+    megaTeaserBtn: document.getElementById("megaTeaserBtn"),
+    spotlightTitle: document.getElementById("spotlightTitle"),
+    spotlightSub: document.getElementById("spotlightSub"),
+    weekendLockWrap: document.getElementById("weekendLockWrap"),
+    filterByWeekendCheck: document.getElementById("filterByWeekendCheck"),
+    soonestModeToggle: document.getElementById("soonestModeToggle"),
+    weekendPickerBar: document.getElementById("weekendPickerBar"),
     soonestGrid: document.getElementById("soonestGrid"),
     soonestModeAll: document.getElementById("soonestModeAll"),
     soonestModeMicro: document.getElementById("soonestModeMicro"),
+    megaStatFraction: document.getElementById("megaStatFraction"),
+    megaStatTotal: document.getElementById("megaStatTotal"),
+    megaStatMaxDisc: document.getElementById("megaStatMaxDisc"),
+    megaFilterChips: Array.from(document.querySelectorAll(".mega-chip")),
+    megaQueryInput: document.getElementById("megaQueryInput"),
+    megaSortSelect: document.getElementById("megaSortSelect"),
+    megaGrid: document.getElementById("megaGrid"),
     modeSelect: document.getElementById("modeSelect"),
     monthsSelect: document.getElementById("monthsSelect"),
     daysField: document.getElementById("daysField"),
@@ -339,6 +366,13 @@
     const sort = opts.sort ?? state.sort;
     const perRoute = opts.perRoute !== undefined ? opts.perRoute : state.view !== "all_dates";
     const limit = opts.limit ?? state.limitOverride ?? 300;
+    const weekendFriday =
+      opts.weekendFriday !== undefined
+        ? opts.weekendFriday
+        : state.filterListByWeekend && state.selectedWeekend && state.selectedWeekend !== "soonest3" && state.selectedWeekend !== "auto"
+        ? state.selectedWeekend
+        : null;
+    const weekendSat = weekendFriday ? addDaysIso(weekendFriday, 1) : null;
     const cmp = makeComparator(sort);
 
     const todayIso = new Date().toISOString().slice(0, 10);
@@ -430,6 +464,7 @@
         const routeMatches = [];
 
         for (const ob of outs) {
+          if (weekendFriday && ob[0] !== weekendFriday && ob[0] !== weekendSat) continue;
           const { label: outLabel, weekday: outWd } = formatDatePl(ob[0]);
           if (friSatMicroOnly && outWd !== 4 && outWd !== 5) continue; // Pt, Sob
           const pOut = Math.round(effPrice(ob, wdc) * 100) / 100;
@@ -543,6 +578,7 @@
             const med = meds.length ? Math.round((meds.reduce((a, b) => a + b, 0) / meds.length) * 100) / 100 : null;
 
             for (const ob of outs) {
+              if (weekendFriday && ob[0] !== weekendFriday && ob[0] !== weekendSat) continue;
               const { label: outLabel, weekday: outWd } = formatDatePl(ob[0]);
               if (friSatMicroOnly && outWd !== 4 && outWd !== 5) continue;
               const pOut = Math.round(effPrice(ob, wdc) * 100) / 100;
@@ -628,22 +664,26 @@
       }
     }
 
-    allDeals.sort(cmp);
+    const filteredDeals = weekendFriday
+      ? allDeals.filter((d) => d.outbound_date === weekendFriday || d.outbound_date === weekendSat)
+      : allDeals;
 
-    const sortedByPrice = [...allDeals].sort((a, b) => a.total_price - b.total_price);
+    filteredDeals.sort(cmp);
+
+    const sortedByPrice = [...filteredDeals].sort((a, b) => a.total_price - b.total_price);
     const top10 = sortedByPrice.slice(0, 10).map((d) => d.total_price);
-    const uniqueDests = new Set(allDeals.map((d) => `${d.airline}:${d.iata}`)).size;
+    const uniqueDests = new Set(filteredDeals.map((d) => `${d.airline}:${d.iata}`)).size;
 
     return {
       meta: {
         total_routes_scanned: snap.total_routes_scanned,
-        total_matches: allDeals.length,
+        total_matches: filteredDeals.length,
         unique_destinations: uniqueDests,
-        extreme_deals_count: allDeals.filter((d) => d.deal_tier === "extreme").length,
+        extreme_deals_count: filteredDeals.filter((d) => d.deal_tier === "extreme").length,
         cheapest_price: sortedByPrice.length ? sortedByPrice[0].total_price : null,
         avg_top10_price: top10.length ? Math.round((top10.reduce((s, x) => s + x, 0) / top10.length) * 100) / 100 : null,
       },
-      deals: allDeals.slice(0, limit),
+      deals: filteredDeals.slice(0, limit),
     };
   }
 
@@ -671,48 +711,210 @@
     return `<span class="airline-pill ${isRyr ? "is-ryr" : "is-wzz"}">${esc(d.airline)}</span>`;
   }
 
-  function renderSoonest3() {
-    if (!state.snapshot || !el.soonestGrid) return;
-    const isMicro = state.soonestMode === "micro";
-    el.soonestModeMicro.classList.toggle("is-active", isMicro);
-    el.soonestModeAll.classList.toggle("is-active", !isMicro);
+  function getUpcomingWeekends(count = 9) {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayWd = getWeekdayMon0(todayIso); // 0=Mon .. 4=Fri, 5=Sat, 6=Sun
+    // Start from this weekend if Fri/Sat, otherwise next Friday
+    let offsetToFri;
+    if (todayWd <= 4) offsetToFri = 4 - todayWd;
+    else if (todayWd === 5) offsetToFri = -1; // Sat: Friday was yesterday, Sat is still valid!
+    else offsetToFri = 5; // Sun: jump to next Friday
 
-    const res = computeDeals({
+    const list = [];
+    for (let i = 0; i < count; i++) {
+      const friIso = addDaysIso(todayIso, offsetToFri + i * 7);
+      const satIso = addDaysIso(friIso, 1);
+      const monIso = addDaysIso(friIso, 3);
+      const [, fm, fd] = friIso.split("-").map(Number);
+      const [, mm, md] = monIso.split("-").map(Number);
+      const rangeLabel =
+        fm === mm
+          ? `${fd}–${md} ${MONTH_PL[fm]}`
+          : `${fd} ${MONTH_PL[fm]}–${md} ${MONTH_PL[mm]}`;
+      let tag = rangeLabel;
+      if (i === 0) tag = `Najbliższy (${rangeLabel})`;
+      else if (i === 1) tag = `Za tydzień (${rangeLabel})`;
+      list.push({ friIso, satIso, monIso, rangeLabel, tag, index: i });
+    }
+    return list;
+  }
+
+  function scoreWeekendGem(d) {
+    // Higher is better: reward ultra-low price, strong discount vs median, and great hours in city
+    const priceScore = Math.max(0, 460 - d.total_price) * 1.15;
+    const discScore = Math.max(0, d.discount_pct || 0) * 3.2;
+    const h = d.hours_in_city ?? 20;
+    const hoursBonus = h >= 20 && h <= 60 ? 35 + Math.min(30, (h - 20) * 0.8) : h >= 14 ? 12 : -25;
+    const extremeBonus = d.deal_tier === "extreme" ? 45 : d.deal_tier === "great" ? 20 : 0;
+    return priceScore + discScore + hoursBonus + extremeBonus;
+  }
+
+  function renderWeekendSpotlight() {
+    if (!state.snapshot || !el.soonestGrid) return;
+
+    const weekends = getUpcomingWeekends(9);
+    // Compute weekend stats (cheapest price & unique destination count) across Pt/Sob->Nd/Pn deals
+    const allMicroRes = computeDeals({
       mode: "roundtrip",
       months: 4,
       minDays: 1,
       maxDays: 3,
-      friSatMicroOnly: isMicro,
+      friSatMicroOnly: true,
       under120Only: false,
-      extremeOnly: true,
-      maxPrice: 185,
+      extremeOnly: false,
+      maxPrice: "",
       minHours: state.minHours,
       airline: state.airline,
       includeMix: state.includeMix,
       wdc: state.wdc,
       schengenOnly: state.schengenOnly,
       query: "",
-      sort: "date",
-      perRoute: true,
-      limit: 3,
+      sort: "price",
+      perRoute: false,
+      weekendFriday: null,
+      limit: 5000,
     });
 
-    const top3 = res.deals;
-    if (!top3.length) {
-      el.soonestGrid.innerHTML = `<div class="empty-sub">Brak ekstremalnych wylotów w tym trybie (spróbuj obniżyć filtr min. godzin).</div>`;
+    const dealsByWeekend = new Map();
+    for (const w of weekends) dealsByWeekend.set(w.friIso, []);
+    for (const d of allMicroRes.deals) {
+      for (const w of weekends) {
+        if (d.outbound_date === w.friIso || d.outbound_date === w.satIso) {
+          dealsByWeekend.get(w.friIso).push(d);
+          break;
+        }
+      }
+    }
+
+    // Auto-select first upcoming weekend with deals on initial load
+    if (state.selectedWeekend === "auto") {
+      const firstWithDeals = weekends.find((w) => (dealsByWeekend.get(w.friIso) || []).length > 0);
+      state.selectedWeekend = firstWithDeals ? firstWithDeals.friIso : "soonest3";
+    }
+
+    // Render weekend picker chips
+    if (el.weekendPickerBar) {
+      const soonestActive = state.selectedWeekend === "soonest3";
+      const chipsHtml = [
+        `<button type="button" class="weekend-chip ${soonestActive ? "is-active" : ""}" data-weekend="soonest3" role="tab" aria-selected="${soonestActive}">
+          <span class="weekend-chip-label">🔥 Najbliższe 3</span>
+          <span class="weekend-chip-meta">ekstremalne ceny</span>
+        </button>`,
+        ...weekends.map((w) => {
+          const list = dealsByWeekend.get(w.friIso) || [];
+          const active = state.selectedWeekend === w.friIso;
+          const minPrice = list.length ? Math.min(...list.map((x) => x.total_price)) : null;
+          const destCount = new Set(list.map((x) => metroCity({ city: x.city, iata: x.outbound_iata }))).size;
+          const metaHtml =
+            minPrice != null
+              ? `<span class="weekend-chip-price">od ${formatPln(minPrice)}</span> · ${destCount} kier.`
+              : `brak ofert`;
+          return `
+            <button type="button" class="weekend-chip ${active ? "is-active" : ""}" data-weekend="${esc(w.friIso)}" role="tab" aria-selected="${active}">
+              <span class="weekend-chip-label">${esc(w.tag)}</span>
+              <span class="weekend-chip-meta">${metaHtml}</span>
+            </button>
+          `;
+        }),
+      ].join("");
+      el.weekendPickerBar.innerHTML = chipsHtml;
+    }
+
+    const isSoonest3 = state.selectedWeekend === "soonest3";
+    if (el.soonestModeToggle) el.soonestModeToggle.hidden = !isSoonest3;
+    if (el.weekendLockWrap) el.weekendLockWrap.hidden = isSoonest3;
+    if (el.filterByWeekendCheck) el.filterByWeekendCheck.checked = !isSoonest3 && state.filterListByWeekend;
+
+    if (isSoonest3) {
+      const isMicro = state.soonestMode === "micro";
+      if (el.soonestModeMicro) el.soonestModeMicro.classList.toggle("is-active", isMicro);
+      if (el.soonestModeAll) el.soonestModeAll.classList.toggle("is-active", !isMicro);
+      if (el.spotlightTitle) el.spotlightTitle.textContent = "🔥 Najbliższe 3 weekendowe wypady w ekstremalnej cenie";
+      if (el.spotlightSub) el.spotlightSub.textContent = "Wylot Pt/Sob → powrót Nd/Pn (maks. 3 noce) · Ryanair + Wizz Air + Mix";
+
+      const res = computeDeals({
+        mode: "roundtrip",
+        months: 4,
+        minDays: 1,
+        maxDays: 3,
+        friSatMicroOnly: isMicro,
+        under120Only: false,
+        extremeOnly: true,
+        maxPrice: 185,
+        minHours: state.minHours,
+        airline: state.airline,
+        includeMix: state.includeMix,
+        wdc: state.wdc,
+        schengenOnly: state.schengenOnly,
+        query: "",
+        sort: "date",
+        perRoute: true,
+        weekendFriday: null,
+        limit: 3,
+      });
+
+      renderSpotlightCards(res.deals, false);
       return;
     }
 
-    el.soonestGrid.innerHTML = top3
-      .map((d) => {
+    // Specific upcoming weekend selected -> highlight TOP 3 standout "Wspaniałe oferty"!
+    const chosen = weekends.find((w) => w.friIso === state.selectedWeekend) || weekends[0];
+    const pool = dealsByWeekend.get(chosen.friIso) || [];
+    if (el.spotlightTitle) {
+      el.spotlightTitle.textContent = `⭐ Wspaniałe oferty na weekend ${chosen.rangeLabel}`;
+    }
+    if (el.spotlightSub) {
+      const uniq = new Set(pool.map((x) => metroCity({ city: x.city, iata: x.outbound_iata }))).size;
+      el.spotlightSub.textContent = uniq
+        ? `TOP 3 perełki z ${uniq} dostępnych kierunków (Pt/Sob → Nd/Pn) · wybrane wg ceny, rabatu i godzin na miejscu`
+        : `Brak bezpośrednich lotów Pt/Sob → Nd/Pn w tym weekendzie — wybierz inny weekend obok`;
+    }
+
+    // Pick best deal per distinct metro city using weekend gem score
+    const bestByCity = new Map();
+    for (const d of pool) {
+      const key = metroCity({ city: d.city, iata: d.outbound_iata });
+      const sc = scoreWeekendGem(d);
+      const prev = bestByCity.get(key);
+      if (!prev || sc > prev.score) {
+        bestByCity.set(key, { deal: d, score: sc });
+      }
+    }
+    const topGems = Array.from(bestByCity.values())
+      .sort((a, b) => b.score - a.score || a.deal.total_price - b.deal.total_price)
+      .slice(0, 3)
+      .map((x) => x.deal);
+
+    renderSpotlightCards(topGems, true);
+  }
+
+  function renderSpotlightCards(cards, isWeekendGemMode) {
+    if (!el.soonestGrid) return;
+    if (!cards.length) {
+      el.soonestGrid.innerHTML = `<div class="empty-sub">Brak ofert w tym wybranym terminie (spróbuj wybrać kolejny weekend z paska powyżej lub obniżyć filtr min. godzin).</div>`;
+      return;
+    }
+
+    const gemLabels = ["🏆 Hit weekendu", "⭐ Wspaniała oferta", "🔥 Super wybór"];
+
+    el.soonestGrid.innerHTML = cards
+      .map((d, idx) => {
         const microTag = d.is_fri_sat_micro
           ? `<span class="micro-badge" style="font-size:10px;padding:1px 6px;">⚡ Pt/Sob → Nd/Pn</span>`
           : "";
+        const discTag =
+          d.discount_pct >= 12
+            ? `<span class="discount-tag" style="margin-left:4px;">-${d.discount_pct}% vs med.</span>`
+            : "";
+        const topPill = isWeekendGemMode
+          ? `<span class="gem-tag ${idx === 0 ? "is-top" : ""}">${gemLabels[idx] || "⭐ Wspaniała oferta"}</span>`
+          : `<span class="soonest-date-pill">📅 ${esc(d.outbound_label)} · ${esc(formatDaysUntil(d.outbound_date))}</span>`;
+
         return `
-          <article class="soonest-card" data-airline="${esc(d.outbound_airline)}" data-iata="${esc(d.outbound_iata)}">
+          <article class="soonest-card ${isWeekendGemMode ? "is-gem" : ""}" data-airline="${esc(d.outbound_airline)}" data-iata="${esc(d.outbound_iata)}">
             <div class="soonest-card-top">
               <div>
-                <span class="soonest-date-pill">📅 ${esc(d.outbound_label)} · ${esc(formatDaysUntil(d.outbound_date))}</span>
+                ${topPill}
                 <div class="soonest-city">${esc(d.city)} <span class="dest-iata">${esc(d.iata)}</span></div>
                 <div class="soonest-dates-line">
                   ${esc(d.outbound_label)} → ${esc(d.inbound_label)} · ${formatNights(d.nights)}
@@ -727,9 +929,138 @@
             <div class="soonest-card-foot">
               <div>
                 <div class="soonest-price">${formatPln(d.total_price)}</div>
-                <div style="font-size:11px;color:var(--ink-muted);" class="mono">${formatPln(d.outbound_price)} + ${formatPln(d.inbound_price)}</div>
+                <div style="font-size:11px;color:var(--ink-muted);" class="mono">${formatPln(d.outbound_price)} + ${formatPln(d.inbound_price)}${discTag}</div>
               </div>
               ${renderBookingButtons(d)}
+            </div>
+          </article>
+        `;
+      })
+      .join("");
+  }
+
+  function switchSection(section) {
+    state.activeSection = section === "mega" ? "mega" : "lowcost";
+    const isMega = state.activeSection === "mega";
+    if (el.sectionTabLowcost) el.sectionTabLowcost.classList.toggle("is-active", !isMega);
+    if (el.sectionTabMega) el.sectionTabMega.classList.toggle("is-active", isMega);
+    if (el.lowcostSection) el.lowcostSection.hidden = isMega;
+    if (el.megaSection) el.megaSection.hidden = !isMega;
+    if (isMega) renderMegaDeals();
+  }
+
+  function renderMegaTeaser() {
+    const md = state.snapshot?.mega_deals;
+    const deals = md?.deals || [];
+    if (el.megaNavBadge) {
+      el.megaNavBadge.textContent = deals.length ? String(deals.length) : "0";
+    }
+    if (!el.megaTeaser || !el.megaTeaserItems) return;
+    if (!deals.length) {
+      el.megaTeaser.hidden = true;
+      return;
+    }
+    const highlights = deals.slice(0, 3);
+    el.megaTeaserItems.innerHTML = highlights
+      .map(
+        (d) =>
+          `<span class="mega-teaser-chip">${esc(d.city)} <strong>${formatPln(d.price_pln)}</strong> <span style="color:var(--good);font-family:var(--font-mono);font-size:11.5px;">(-${d.discount_pct}%)</span></span>`
+      )
+      .join(`<span style="color:var(--border-strong);">·</span>`);
+    el.megaTeaser.hidden = false;
+  }
+
+  function renderMegaDeals() {
+    const md = state.snapshot?.mega_deals;
+    const allDeals = md?.deals || [];
+
+    const fractionCount = allDeals.filter((d) => d.tier === "fraction").length;
+    const maxDisc = allDeals.length ? Math.max(...allDeals.map((d) => d.discount_pct || 0)) : 0;
+    if (el.megaStatFraction) el.megaStatFraction.textContent = String(fractionCount);
+    if (el.megaStatTotal) el.megaStatTotal.textContent = String(allDeals.length);
+    if (el.megaStatMaxDisc) el.megaStatMaxDisc.textContent = maxDisc > 0 ? `-${maxDisc}%` : "—";
+
+    el.megaFilterChips.forEach((chip) => {
+      chip.classList.toggle("is-active", chip.dataset.megaFilter === state.megaFilter);
+    });
+
+    const q = (state.megaQuery || "").trim().toLowerCase();
+    let list = allDeals.filter((d) => {
+      if (state.megaFilter === "fraction" && d.tier !== "fraction") return false;
+      if (state.megaFilter === "legacy" && !d.is_legacy) return false;
+      if (state.megaFilter === "cieple" && d.region_tag !== "cieple" && d.region_tag !== "dalekie") return false;
+      if (state.megaFilter === "charter" && !d.is_charter && d.category !== "radar") return false;
+      if (q) {
+        const hay = `${d.city} ${d.country} ${d.iata} ${d.airline} ${d.source} ${d.note || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    list = [...list];
+    if (state.megaSort === "price") {
+      list.sort((a, b) => a.price_pln - b.price_pln || b.discount_pct - a.discount_pct);
+    } else if (state.megaSort === "per_km") {
+      list.sort((a, b) => (a.pln_per_1000km ?? 99999) - (b.pln_per_1000km ?? 99999));
+    } else if (state.megaSort === "date") {
+      list.sort((a, b) => (a.outbound_date || "9999").localeCompare(b.outbound_date || "9999") || a.price_pln - b.price_pln);
+    } else {
+      list.sort((a, b) => (b.discount_pct || 0) - (a.discount_pct || 0) || a.price_pln - b.price_pln);
+    }
+
+    if (!el.megaGrid) return;
+    if (!list.length) {
+      el.megaGrid.innerHTML = `
+        <div class="empty-state" style="grid-column:1/-1;">
+          <p class="empty-title">Brak mega ofert w tej kategorii teraz</p>
+          <p class="empty-sub">Pokazujemy wyłącznie prawdziwe okazje za ułamek normalnej ceny (min. -36% taniej). Zmień zakładkę powyżej lub wróć po kolejnym auto-skanie za 3h.</p>
+        </div>
+      `;
+      return;
+    }
+
+    el.megaGrid.innerHTML = list
+      .map((d) => {
+        const isFrac = d.tier === "fraction";
+        const tierLabel = isFrac ? `🔥 UŁAMEK CENY -${d.discount_pct}%` : `💎 MEGA -${d.discount_pct}%`;
+        const airlineCls = d.is_charter ? "is-charter" : d.is_legacy ? "" : "is-mix";
+        const directPill = d.is_direct
+          ? `<span class="meta-tag" style="background:#eaf8f1;color:#0d7448;">Bezpośredni z POZ</span>`
+          : d.stops === 1
+          ? `<span class="meta-tag">1 przesiadka</span>`
+          : "";
+        const datesText = d.inbound_label
+          ? `${esc(d.outbound_label)} → ${esc(d.inbound_label)}${d.nights ? ` · ${formatNights(d.nights)}` : ""}`
+          : esc(d.outbound_label || "Sprawdź terminy");
+        const typicalHtml = d.typical_price_pln
+          ? `<div class="mega-typical-row"><span>Normalnie:</span><span class="mega-typical-strike">~${formatPln(d.typical_price_pln)}</span><span class="discount-tag">oszczędzasz ~${formatPln(Math.max(0, d.typical_price_pln - d.price_pln))}</span></div>`
+          : `<div class="mega-typical-row"><span>${esc(d.source)}</span></div>`;
+        const perKmHtml = d.pln_per_1000km != null ? `<span class="mega-perkm">${Math.round(d.pln_per_1000km)} zł / 1000 km · ${d.distance_km} km</span>` : "";
+
+        return `
+          <article class="mega-card ${isFrac ? "is-fraction" : ""}">
+            <div>
+              <div class="mega-badges">
+                <span class="mega-tier-pill ${isFrac ? "is-fraction" : "is-mega"}">${tierLabel}</span>
+                <span class="mega-airline-pill ${airlineCls}">${esc(d.airline)}</span>
+                ${directPill}
+              </div>
+              <div class="mega-city">${esc(d.city)} <span class="dest-iata">POZ ⇄ ${esc(d.iata)}</span></div>
+              <div class="mega-sub">${esc(d.country)}${d.baggage ? ` · ${esc(d.baggage)}` : ""}</div>
+            </div>
+
+            <div class="mega-dates-row">
+              <span>📅 ${datesText}</span>
+              <span class="mega-dates-meta">${esc(d.note || d.source)}</span>
+            </div>
+
+            <div class="mega-card-foot">
+              <div class="mega-price-wrap">
+                ${typicalHtml}
+                <div class="mega-price-now">${formatPln(d.price_pln)}</div>
+                ${perKmHtml}
+              </div>
+              <a href="${esc(d.booking_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-book">Sprawdź ofertę ↗</a>
             </div>
           </article>
         `;
@@ -781,6 +1112,7 @@
     state.under120Only = false;
     state.extremeOnly = false;
     state.limitOverride = null;
+    state.filterListByWeekend = false;
 
     if (name === "frisat_micro") {
       state.mode = "roundtrip";
@@ -799,6 +1131,7 @@
       state.limitOverride = 3;
       state.sort = "date";
       state.view = "per_route";
+      state.selectedWeekend = "soonest3";
     } else if (name === "under120") {
       state.mode = "roundtrip";
       state.minDays = 1;
@@ -838,7 +1171,8 @@
 
   function recomputeAndRender() {
     if (!state.snapshot) return;
-    renderSoonest3();
+    renderMegaTeaser();
+    renderWeekendSpotlight();
     if (state.view !== "saved") {
       const res = computeDeals();
       state.meta = res.meta;
@@ -849,6 +1183,7 @@
       el.metricAvgTop10.textContent = res.meta.avg_top10_price != null ? formatPln(res.meta.avg_top10_price) : "—";
     }
     renderDeals();
+    if (state.activeSection === "mega") renderMegaDeals();
   }
 
   function renderDeals() {
@@ -1142,6 +1477,50 @@
   }
 
   /* Events */
+  if (el.sectionTabLowcost) el.sectionTabLowcost.addEventListener("click", () => switchSection("lowcost"));
+  if (el.sectionTabMega) el.sectionTabMega.addEventListener("click", () => switchSection("mega"));
+  if (el.megaTeaserBtn) el.megaTeaserBtn.addEventListener("click", () => switchSection("mega"));
+
+  if (el.weekendPickerBar) {
+    el.weekendPickerBar.addEventListener("click", (ev) => {
+      const chip = ev.target.closest(".weekend-chip");
+      if (!chip) return;
+      state.selectedWeekend = chip.dataset.weekend || "soonest3";
+      if (state.selectedWeekend === "soonest3") {
+        state.filterListByWeekend = false;
+      }
+      recomputeAndRender();
+    });
+  }
+
+  if (el.filterByWeekendCheck) {
+    el.filterByWeekendCheck.addEventListener("change", () => {
+      state.filterListByWeekend = el.filterByWeekendCheck.checked;
+      recomputeAndRender();
+    });
+  }
+
+  el.megaFilterChips.forEach((chip) => {
+    chip.addEventListener("click", () => {
+      state.megaFilter = chip.dataset.megaFilter || "all";
+      renderMegaDeals();
+    });
+  });
+
+  if (el.megaQueryInput) {
+    el.megaQueryInput.addEventListener("input", () => {
+      state.megaQuery = el.megaQueryInput.value;
+      renderMegaDeals();
+    });
+  }
+
+  if (el.megaSortSelect) {
+    el.megaSortSelect.addEventListener("change", () => {
+      state.megaSort = el.megaSortSelect.value;
+      renderMegaDeals();
+    });
+  }
+
   el.presetChips.forEach((chip) => chip.addEventListener("click", () => applyPreset(chip.dataset.preset)));
 
   el.sortPills.forEach((pill) => {
@@ -1152,8 +1531,8 @@
     });
   });
 
-  el.soonestModeMicro.addEventListener("click", () => { state.soonestMode = "micro"; renderSoonest3(); });
-  el.soonestModeAll.addEventListener("click", () => { state.soonestMode = "all"; renderSoonest3(); });
+  if (el.soonestModeMicro) el.soonestModeMicro.addEventListener("click", () => { state.soonestMode = "micro"; renderWeekendSpotlight(); });
+  if (el.soonestModeAll) el.soonestModeAll.addEventListener("click", () => { state.soonestMode = "all"; renderWeekendSpotlight(); });
 
   el.soonestGrid.addEventListener("click", (ev) => {
     if (ev.target.closest('[data-action="book"]')) return;
@@ -1234,8 +1613,9 @@
       state.snapshot = await resp.json();
       const dt = new Date(state.snapshot.fetched_at);
       const timeStr = dt.toLocaleString("pl-PL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      const megaCount = state.snapshot.mega_deals?.total_count || 0;
       el.statusDot.className = "status-dot";
-      el.statusText.textContent = `Auto-skan · ${state.snapshot.ryanair_routes} Ryanair + ${state.snapshot.wizzair_routes} Wizz Air · ${timeStr}`;
+      el.statusText.textContent = `Auto-skan · ${state.snapshot.ryanair_routes} RYR + ${state.snapshot.wizzair_routes} WZZ + ${megaCount} mega · ${timeStr}`;
       recomputeAndRender();
     } catch (err) {
       el.statusDot.className = "status-dot is-error";

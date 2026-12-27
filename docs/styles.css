@@ -1630,3 +1630,651 @@ html, body {
     gap: 10px;
   }
 }
+
+/* =====================================================================
+   Top-level Mode Switcher (Weekendy RYR+WZZ vs Mega Oferty Inni przewoźnicy)
+   ===================================================================== */
+.section-switcher {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.section-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--font-sans);
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+}
+
+.section-tab:hover {
+  border-color: var(--border-strong);
+  color: var(--ink);
+  transform: translateY(-1px);
+}
+
+.section-tab.is-active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #ffffff;
+  box-shadow: var(--shadow-md);
+}
+
+.section-tab-mega.is-active {
+  background: #14281d;
+  border-color: #14281d;
+  color: #ffffff;
+}
+
+.section-tab-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.section-tab-sub {
+  font-size: 12px;
+  opacity: 0.78;
+  font-weight: 500;
+}
+
+.mega-nav-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--hot);
+  color: #ffffff;
+}
+
+/* Slim Mega Oferty teaser strip inside Low-cost tab */
+.mega-teaser {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(90deg, #effaf4 0%, #ffffff 55%);
+  border: 1px solid #b7e4cf;
+  box-shadow: var(--shadow-sm);
+}
+
+.mega-teaser-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.mega-teaser-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #0d7448;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.mega-teaser-items {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mega-teaser-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.mega-teaser-chip strong {
+  font-family: var(--font-mono);
+  color: var(--hot);
+}
+
+.mega-teaser-btn {
+  border: 1px solid #0d7448;
+  background: #ffffff;
+  color: #0d7448;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.mega-teaser-btn:hover {
+  background: #0d7448;
+  color: #ffffff;
+}
+
+/* =====================================================================
+   Upcoming Weekend Picker Strip inside Spotlight
+   ===================================================================== */
+.soonest-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.weekend-lock-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--primary);
+  background: var(--primary-tint);
+  border: 1px solid #bfd7fb;
+  padding: 5px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.weekend-lock-toggle input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.weekend-picker-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 10px;
+  margin-bottom: 10px;
+  scrollbar-width: thin;
+}
+
+.weekend-chip {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--ink);
+  cursor: pointer;
+  font-family: var(--font-sans);
+  text-align: left;
+  transition: all 0.14s ease;
+}
+
+.weekend-chip:hover {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+.weekend-chip.is-active {
+  background: var(--hot);
+  border-color: var(--hot);
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(196, 65, 18, 0.22);
+}
+
+.weekend-chip-label {
+  font-size: 12.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.weekend-chip-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.weekend-chip.is-active .weekend-chip-meta {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.weekend-chip-price {
+  color: var(--good);
+  font-weight: 700;
+}
+
+.weekend-chip.is-active .weekend-chip-price {
+  color: #ffffff;
+}
+
+.soonest-card.is-gem {
+  background: linear-gradient(180deg, #fffaf6 0%, #ffffff 42%);
+  border-color: #f0c2ae;
+}
+
+.gem-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+  margin-bottom: 4px;
+}
+
+.gem-tag.is-top {
+  background: var(--hot);
+  color: #ffffff;
+  border-color: var(--hot);
+}
+
+/* =====================================================================
+   Section 2: Mega Oferty · Inni Przewoźnicy (Ułamek ceny)
+   ===================================================================== */
+.mega-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mega-hero {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 20px 22px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.mega-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.mega-kicker {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #0d7448;
+  background: #eaf8f1;
+  border: 1px solid #b7e4cf;
+  padding: 3px 9px;
+  border-radius: 6px;
+  margin-bottom: 8px;
+}
+
+.mega-hero-title {
+  margin: 0 0 6px;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.mega-hero-sub {
+  margin: 0;
+  max-width: 700px;
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
+.mega-hero-stats {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mega-stat {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  min-width: 115px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mega-stat-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.mega-stat-val {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.mega-stat-val.is-hot {
+  color: var(--hot);
+}
+
+.mega-stat-val.is-good {
+  color: var(--good);
+}
+
+.mega-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.mega-filter-chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mega-chip {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.mega-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--ink);
+  background: var(--surface);
+}
+
+.mega-chip.is-active {
+  background: #14281d;
+  border-color: #14281d;
+  color: #ffffff;
+}
+
+.mega-chip-hot {
+  border-color: #f0b79e;
+  background: #fff6f1;
+  color: #a7360d;
+}
+
+.mega-chip-hot.is-active {
+  background: var(--hot);
+  border-color: var(--hot);
+  color: #ffffff;
+}
+
+.mega-search-sort {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mega-search-box {
+  max-width: 460px;
+}
+
+.mega-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mega-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+  min-width: 0;
+}
+
+.mega-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+
+.mega-card.is-fraction {
+  background: linear-gradient(135deg, #fff8f4 0%, #ffffff 48%);
+  border-color: #f0c2ae;
+}
+
+.mega-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mega-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.mega-tier-pill {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 6px;
+  letter-spacing: 0.02em;
+}
+
+.mega-tier-pill.is-fraction {
+  background: var(--hot);
+  color: #ffffff;
+}
+
+.mega-tier-pill.is-mega {
+  background: #0d7448;
+  color: #ffffff;
+}
+
+.mega-airline-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #edf3fc;
+  color: #0c4fb3;
+  border: 1px solid #d5e4fa;
+}
+
+.mega-airline-pill.is-charter {
+  background: #eaf8f1;
+  color: #0d7448;
+  border-color: #b7e4cf;
+}
+
+.mega-airline-pill.is-mix {
+  background: #f1f5f9;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+
+.mega-city {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+.mega-sub {
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  margin-top: 3px;
+}
+
+.mega-dates-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.mega-dates-meta {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  font-weight: 500;
+}
+
+.mega-card-foot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+.mega-price-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mega-typical-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.mega-typical-strike {
+  text-decoration: line-through;
+  font-family: var(--font-mono);
+}
+
+.mega-price-now {
+  font-family: var(--font-mono);
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--hot);
+  line-height: 1.05;
+}
+
+.mega-card:not(.is-fraction) .mega-price-now {
+  color: var(--ink);
+}
+
+.mega-perkm {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+@media (max-width: 900px) {
+  .mega-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .section-switcher {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .section-tab {
+    padding: 10px 13px;
+  }
+  .mega-teaser {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .mega-teaser-btn {
+    text-align: center;
+  }
+  .mega-hero {
+    padding: 15px 14px;
+  }
+  .mega-hero-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    gap: 8px;
+  }
+  .mega-stat {
+    min-width: 0;
+    padding: 8px 10px;
+  }
+  .mega-stat-val {
+    font-size: 17px;
+  }
+  .mega-card {
+    padding: 14px;
+  }
+}
+
