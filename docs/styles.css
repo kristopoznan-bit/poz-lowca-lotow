@@ -266,7 +266,7 @@ html, body {
 
 .filter-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: 1.4fr repeat(6, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -304,6 +304,18 @@ html, body {
 .field input[type="number"]:focus {
   border-color: var(--primary);
   background: var(--surface);
+}
+
+.field select.is-filtered,
+.inline-select.is-filtered {
+  border-color: var(--primary);
+  background: var(--primary-tint);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.mega-city-select {
+  max-width: 240px;
 }
 
 .range-pair {

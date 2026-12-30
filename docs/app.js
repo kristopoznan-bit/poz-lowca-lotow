@@ -28,6 +28,8 @@
     extremeOnly: false,
     limitOverride: null,
     schengenOnly: false,
+    city: "",
+    autoAllDatesForCity: false,
     query: "",
     sort: "one_night_first",
     view: "per_route",
@@ -36,6 +38,7 @@
     selectedWeekend: "auto", // "auto" (1st upcoming with deals) | "soonest3" | "YYYY-MM-DD" (Friday ISO)
     filterListByWeekend: false,
     megaFilter: "fraction", // Domyślnie tylko -50%+ (ułamek ceny); dostępne też: "legacy" | "cieple" | "charter" | "all"
+    megaCity: "",
     megaQuery: "",
     megaSort: "discount",
     deals: [],
@@ -68,9 +71,11 @@
     megaStatTotal: document.getElementById("megaStatTotal"),
     megaStatMaxDisc: document.getElementById("megaStatMaxDisc"),
     megaFilterChips: Array.from(document.querySelectorAll(".mega-chip")),
+    megaCitySelect: document.getElementById("megaCitySelect"),
     megaQueryInput: document.getElementById("megaQueryInput"),
     megaSortSelect: document.getElementById("megaSortSelect"),
     megaGrid: document.getElementById("megaGrid"),
+    citySelect: document.getElementById("citySelect"),
     modeSelect: document.getElementById("modeSelect"),
     monthsSelect: document.getElementById("monthsSelect"),
     daysField: document.getElementById("daysField"),
@@ -206,6 +211,63 @@
     if (c.includes("rzym") || ["CIA", "FCO"].includes(iata)) return "Rzym";
     if (c.includes("paryż") || ["BVA", "ORY", "CDG"].includes(iata)) return "Paryż";
     return r.city || iata;
+  }
+
+  function arrivalCityKey(r) {
+    const c = (r.city || "").toLowerCase();
+    const iata = (r.iata || "").toUpperCase();
+    if (c.includes("londyn") || ["STN", "LTN", "LGW", "LHR"].includes(iata)) return "Londyn";
+    return r.city || iata;
+  }
+
+  function populateCityFilters() {
+    if (!state.snapshot) return;
+
+    if (el.citySelect) {
+      const byCity = new Map();
+      for (const r of state.snapshot.routes || []) {
+        const key = arrivalCityKey(r);
+        if (!byCity.has(key)) {
+          byCity.set(key, { key, country: r.country || "", iatas: new Set() });
+        }
+        if (r.iata) byCity.get(key).iatas.add(r.iata);
+      }
+      const entries = Array.from(byCity.values()).sort((a, b) => a.key.localeCompare(b.key, "pl"));
+      const currentVal = state.city;
+      el.citySelect.innerHTML = [
+        `<option value="">Wszystkie miasta (${entries.length})</option>`,
+        ...entries.map((entry) => {
+          const iataStr = Array.from(entry.iatas).sort().join(", ");
+          const label = entry.country ? `${entry.key} (${iataStr}) · ${entry.country}` : `${entry.key} (${iataStr})`;
+          return `<option value="${esc(entry.key)}">${esc(label)}</option>`;
+        }),
+      ].join("");
+      el.citySelect.value = entries.some((e) => e.key === currentVal) ? currentVal : "";
+      state.city = el.citySelect.value;
+    }
+
+    if (el.megaCitySelect) {
+      const byMegaCity = new Map();
+      for (const d of state.snapshot.mega_deals?.deals || []) {
+        if (!d.city) continue;
+        if (!byMegaCity.has(d.city)) {
+          byMegaCity.set(d.city, { city: d.city, country: d.country || "", iatas: new Set() });
+        }
+        if (d.iata) byMegaCity.get(d.city).iatas.add(d.iata);
+      }
+      const entries = Array.from(byMegaCity.values()).sort((a, b) => a.city.localeCompare(b.city, "pl"));
+      const currentVal = state.megaCity;
+      el.megaCitySelect.innerHTML = [
+        `<option value="">Miasto przylotu: wszystkie (${entries.length})</option>`,
+        ...entries.map((entry) => {
+          const iataStr = Array.from(entry.iatas).sort().join(", ");
+          const label = entry.country ? `${entry.city} (${iataStr}) · ${entry.country}` : `${entry.city} (${iataStr})`;
+          return `<option value="${esc(entry.city)}">${esc(label)}</option>`;
+        }),
+      ].join("");
+      el.megaCitySelect.value = entries.some((e) => e.city === currentVal) ? currentVal : "";
+      state.megaCity = el.megaCitySelect.value;
+    }
   }
 
   function parseHHMM(hhmm) {
@@ -362,6 +424,7 @@
     const includeMix = opts.includeMix !== undefined ? opts.includeMix : state.includeMix;
     const wdc = opts.wdc ?? state.wdc;
     const schengenOnly = opts.schengenOnly ?? state.schengenOnly;
+    const city = opts.city !== undefined ? opts.city : state.city;
     const query = (opts.query ?? state.query).trim().toLowerCase();
     const sort = opts.sort ?? state.sort;
     const perRoute = opts.perRoute !== undefined ? opts.perRoute : state.view !== "all_dates";
@@ -385,6 +448,7 @@
     for (const r of snap.routes) {
       if (airline !== "all" && r.airline.toLowerCase() !== airline.toLowerCase()) continue;
       if (schengenOnly && !r.schengen) continue;
+      if (city && arrivalCityKey(r) !== city) continue;
       if (query) {
         const hay = `${r.city} ${r.country} ${r.airport_name} ${r.iata} ${r.airline}`.toLowerCase();
         if (!hay.includes(query)) continue;
@@ -561,6 +625,7 @@
       for (const [metro, routes] of byMetro.entries()) {
         const airlinesSet = new Set(routes.map((x) => x.airline));
         if (airlinesSet.size < 2) continue;
+        if (city && !routes.some((x) => arrivalCityKey(x) === city)) continue;
         if (query) {
           const hay = `${metro} ${routes.map((x) => `${x.city} ${x.country} ${x.iata}`).join(" ")} mix ryanair wizz air`.toLowerCase();
           if (!hay.includes(query)) continue;
@@ -768,6 +833,7 @@
       includeMix: state.includeMix,
       wdc: state.wdc,
       schengenOnly: state.schengenOnly,
+      city: state.city,
       query: "",
       sort: "price",
       perRoute: false,
@@ -846,9 +912,10 @@
         includeMix: state.includeMix,
         wdc: state.wdc,
         schengenOnly: state.schengenOnly,
+        city: state.city,
         query: "",
         sort: "date",
-        perRoute: true,
+        perRoute: !state.city,
         weekendFriday: null,
         limit: 3,
       });
@@ -860,30 +927,42 @@
     // Specific upcoming weekend selected -> highlight TOP 3 standout "Wspaniałe oferty"!
     const chosen = weekends.find((w) => w.friIso === state.selectedWeekend) || weekends[0];
     const pool = dealsByWeekend.get(chosen.friIso) || [];
+    const citySuffix = state.city ? ` · ${state.city}` : "";
     if (el.spotlightTitle) {
-      el.spotlightTitle.textContent = `⭐ Wspaniałe oferty na weekend ${chosen.rangeLabel}`;
+      el.spotlightTitle.textContent = `⭐ Wspaniałe oferty na weekend ${chosen.rangeLabel}${citySuffix}`;
     }
     if (el.spotlightSub) {
       const uniq = new Set(pool.map((x) => metroCity({ city: x.city, iata: x.outbound_iata }))).size;
-      el.spotlightSub.textContent = uniq
+      el.spotlightSub.textContent = state.city
+        ? pool.length
+          ? `Najlepsze połączenia do: ${state.city} (Pt/Sob → Nd/Pn) · wybrane wg ceny, rabatu i godzin na miejscu`
+          : `Brak bezpośrednich lotów do ${state.city} (Pt/Sob → Nd/Pn) w tym weekendzie — wybierz inny weekend obok`
+        : uniq
         ? `TOP 3 perełki z ${uniq} dostępnych kierunków (Pt/Sob → Nd/Pn) · wybrane wg ceny, rabatu i godzin na miejscu`
         : `Brak bezpośrednich lotów Pt/Sob → Nd/Pn w tym weekendzie — wybierz inny weekend obok`;
     }
 
-    // Pick best deal per distinct metro city using weekend gem score
-    const bestByCity = new Map();
-    for (const d of pool) {
-      const key = metroCity({ city: d.city, iata: d.outbound_iata });
-      const sc = scoreWeekendGem(d);
-      const prev = bestByCity.get(key);
-      if (!prev || sc > prev.score) {
-        bestByCity.set(key, { deal: d, score: sc });
+    // Pick best deal per distinct metro city (or top 3 options for the selected city)
+    let topGems;
+    if (state.city) {
+      topGems = [...pool]
+        .sort((a, b) => scoreWeekendGem(b) - scoreWeekendGem(a) || a.total_price - b.total_price)
+        .slice(0, 3);
+    } else {
+      const bestByCity = new Map();
+      for (const d of pool) {
+        const key = metroCity({ city: d.city, iata: d.outbound_iata });
+        const sc = scoreWeekendGem(d);
+        const prev = bestByCity.get(key);
+        if (!prev || sc > prev.score) {
+          bestByCity.set(key, { deal: d, score: sc });
+        }
       }
+      topGems = Array.from(bestByCity.values())
+        .sort((a, b) => b.score - a.score || a.deal.total_price - b.deal.total_price)
+        .slice(0, 3)
+        .map((x) => x.deal);
     }
-    const topGems = Array.from(bestByCity.values())
-      .sort((a, b) => b.score - a.score || a.deal.total_price - b.deal.total_price)
-      .slice(0, 3)
-      .map((x) => x.deal);
 
     renderSpotlightCards(topGems, true);
   }
@@ -986,12 +1065,18 @@
       chip.classList.toggle("is-active", chip.dataset.megaFilter === state.megaFilter);
     });
 
+    if (el.megaCitySelect) {
+      el.megaCitySelect.value = state.megaCity;
+      el.megaCitySelect.classList.toggle("is-filtered", Boolean(state.megaCity));
+    }
+
     const q = (state.megaQuery || "").trim().toLowerCase();
     let list = allDeals.filter((d) => {
       if (state.megaFilter === "fraction" && d.tier !== "fraction") return false;
       if (state.megaFilter === "legacy" && !d.is_legacy) return false;
       if (state.megaFilter === "cieple" && d.region_tag !== "cieple" && d.region_tag !== "dalekie") return false;
       if (state.megaFilter === "charter" && !d.is_charter && d.category !== "radar") return false;
+      if (state.megaCity && d.city !== state.megaCity) return false;
       if (q) {
         const hay = `${d.city} ${d.country} ${d.iata} ${d.airline} ${d.source} ${d.note || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -1071,6 +1156,10 @@
   }
 
   function syncControlsFromState() {
+    if (el.citySelect) {
+      el.citySelect.value = state.city;
+      el.citySelect.classList.toggle("is-filtered", Boolean(state.city));
+    }
     if (el.modeSelect) el.modeSelect.value = state.mode;
     if (el.monthsSelect) el.monthsSelect.value = String(state.months);
     if (el.minDaysInput) el.minDaysInput.value = String(state.minDays);
@@ -1132,7 +1221,7 @@
       state.extremeOnly = true;
       state.limitOverride = 3;
       state.sort = "date";
-      state.view = "per_route";
+      state.view = state.city ? "all_dates" : "per_route";
       state.selectedWeekend = "soonest3";
     } else if (name === "under120") {
       state.mode = "roundtrip";
@@ -1340,6 +1429,7 @@
       mode: "roundtrip",
       airline: "all",
       includeMix: state.includeMix,
+      city: "",
       query: metro,
       perRoute: false,
       extremeOnly: false,
@@ -1405,8 +1495,8 @@
   }
 
   function openAlertsDrawer() {
-    const micro = computeDeals({ mode: "roundtrip", friSatMicroOnly: true, under120Only: true, extremeOnly: false, includeMix: true, minHours: 0, perRoute: true, sort: "one_night_first", query: "", airline: "all", maxPrice: "", weekendFriday: null, limit: 30 }).deals.slice(0, 15);
-    const other = computeDeals({ mode: "roundtrip", minDays: 1, maxDays: 3, friSatMicroOnly: false, under120Only: true, extremeOnly: false, includeMix: true, minHours: 0, perRoute: true, sort: "one_night_first", query: "", airline: "all", maxPrice: "", weekendFriday: null, limit: 30 }).deals
+    const micro = computeDeals({ mode: "roundtrip", friSatMicroOnly: true, under120Only: true, extremeOnly: false, includeMix: true, minHours: 0, perRoute: true, sort: "one_night_first", city: "", query: "", airline: "all", maxPrice: "", weekendFriday: null, limit: 30 }).deals.slice(0, 15);
+    const other = computeDeals({ mode: "roundtrip", minDays: 1, maxDays: 3, friSatMicroOnly: false, under120Only: true, extremeOnly: false, includeMix: true, minHours: 0, perRoute: true, sort: "one_night_first", city: "", query: "", airline: "all", maxPrice: "", weekendFriday: null, limit: 30 }).deals
       .filter((d) => !d.is_fri_sat_micro)
       .slice(0, 10);
     const megaFrac = (state.snapshot?.mega_deals?.deals || [])
@@ -1536,6 +1626,13 @@
     });
   });
 
+  if (el.megaCitySelect) {
+    el.megaCitySelect.addEventListener("change", () => {
+      state.megaCity = el.megaCitySelect.value;
+      renderMegaDeals();
+    });
+  }
+
   if (el.megaQueryInput) {
     el.megaQueryInput.addEventListener("input", () => {
       state.megaQuery = el.megaQueryInput.value;
@@ -1596,6 +1693,22 @@
     recomputeAndRender();
   }
 
+  if (el.citySelect) {
+    el.citySelect.addEventListener("change", () => {
+      const nextCity = el.citySelect.value;
+      state.city = nextCity;
+      if (nextCity && state.view === "per_route") {
+        state.view = "all_dates";
+        state.autoAllDatesForCity = true;
+      } else if (!nextCity && state.autoAllDatesForCity) {
+        state.view = "per_route";
+        state.autoAllDatesForCity = false;
+      }
+      syncControlsFromState();
+      recomputeAndRender();
+    });
+  }
+
   [el.modeSelect, el.monthsSelect, el.airlineSelect, el.sortSelect, el.friSatMicroCheck, el.mixCheck, el.under120Check, el.wdcCheck, el.schengenCheck, el.minHoursSelect]
     .filter(Boolean)
     .forEach((node) => node.addEventListener("change", onFilterChange));
@@ -1603,9 +1716,9 @@
     .filter(Boolean)
     .forEach((node) => node.addEventListener("input", onFilterChange));
 
-  el.tabPerRoute.addEventListener("click", () => { state.view = "per_route"; syncControlsFromState(); recomputeAndRender(); });
-  el.tabAllDates.addEventListener("click", () => { state.view = "all_dates"; syncControlsFromState(); recomputeAndRender(); });
-  el.tabSaved.addEventListener("click", () => { state.view = "saved"; syncControlsFromState(); renderDeals(); });
+  el.tabPerRoute.addEventListener("click", () => { state.view = "per_route"; state.autoAllDatesForCity = false; syncControlsFromState(); recomputeAndRender(); });
+  el.tabAllDates.addEventListener("click", () => { state.view = "all_dates"; state.autoAllDatesForCity = false; syncControlsFromState(); recomputeAndRender(); });
+  el.tabSaved.addEventListener("click", () => { state.view = "saved"; state.autoAllDatesForCity = false; syncControlsFromState(); renderDeals(); });
   el.exportCsvBtn.addEventListener("click", exportCsv);
   el.openAlertsBtn.addEventListener("click", openAlertsDrawer);
 
@@ -1645,6 +1758,8 @@
       const megaCount = state.snapshot.mega_deals?.total_count || 0;
       el.statusDot.className = "status-dot";
       el.statusText.textContent = `Auto-skan · ${state.snapshot.ryanair_routes} RYR + ${state.snapshot.wizzair_routes} WZZ + ${megaCount} mega · ${timeStr}`;
+      populateCityFilters();
+      syncControlsFromState();
       recomputeAndRender();
     } catch (err) {
       el.statusDot.className = "status-dot is-error";

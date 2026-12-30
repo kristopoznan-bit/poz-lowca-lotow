@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111822'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='monospace' font-weight='700' font-size='22'%3EPOZ%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./styles.css?v=20261227-7" />
+  <link rel="stylesheet" href="./styles.css?v=20261230-1" />
 </head>
 <body>
   <header class="topbar">
@@ -105,6 +105,13 @@
       <!-- Main filter bar -->
       <section class="filter-panel" aria-label="Filtry wyszukiwania">
       <div class="filter-grid">
+        <div class="field field-city">
+          <label for="citySelect">Miasto przylotu</label>
+          <select id="citySelect" aria-label="Filtruj po mieście przylotu">
+            <option value="" selected>Wszystkie miasta</option>
+          </select>
+        </div>
+
         <div class="field">
           <label for="modeSelect">Typ lotu</label>
           <select id="modeSelect">
@@ -293,6 +300,9 @@
           </div>
 
           <div class="mega-search-sort">
+            <select id="megaCitySelect" class="inline-select mega-city-select" aria-label="Filtruj mega oferty po mieście przylotu">
+              <option value="" selected>Miasto przylotu: wszystkie</option>
+            </select>
             <div class="search-box mega-search-box">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
               <input type="search" id="megaQueryInput" placeholder="Szukaj miasta, kraju lub linii (np. Teneryfa, LOT, Nowy Jork)…" autocomplete="off" />
@@ -347,6 +357,6 @@
     </div>
   </footer>
 
-  <script src="./app.js?v=20261227-7"></script>
+  <script src="./app.js?v=20261230-1"></script>
 </body>
 </html>
