@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111822'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='monospace' font-weight='700' font-size='22'%3EPOZ%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./styles.css?v=20270102-1" />
+  <link rel="stylesheet" href="./styles.css?v=20270102-2" />
 </head>
 <body>
   <header class="topbar">
@@ -420,6 +420,47 @@
           </div>
         </div>
 
+        <!-- Prominent Continent Switcher -->
+        <div class="hits-continent-section">
+          <div class="hits-continent-head">
+            <span class="hits-control-label">🌍 Wybierz kontynent (szukaj hitu HOHOHO na całym świecie):</span>
+            <label class="hits-hohoho-toggle" title="Pokaż wyłącznie najbardziej szalone okazje cenowe (rabat -62%+, dalekie -50%+ lub ≤ 150 zł RT)">
+              <input type="checkbox" id="hitsHohohoCheck" />
+              <span>🔥 Tylko hity HOHOHO!</span>
+            </label>
+          </div>
+          <div class="hits-continent-bar" id="hitsContinentBar" role="tablist" aria-label="Filtruj hity według kontynentu">
+            <button type="button" class="hits-continent-btn is-active" data-continent="all" role="tab" aria-selected="true">
+              <span class="cont-title">🌍 Cały świat</span>
+              <span class="cont-meta" data-cont-meta="all">—</span>
+            </button>
+            <button type="button" class="hits-continent-btn" data-continent="europa" role="tab" aria-selected="false">
+              <span class="cont-title">🇪🇺 Europa</span>
+              <span class="cont-meta" data-cont-meta="europa">—</span>
+            </button>
+            <button type="button" class="hits-continent-btn" data-continent="azja" role="tab" aria-selected="false">
+              <span class="cont-title">🌏 Azja</span>
+              <span class="cont-meta" data-cont-meta="azja">—</span>
+            </button>
+            <button type="button" class="hits-continent-btn" data-continent="ameryka_pln" role="tab" aria-selected="false">
+              <span class="cont-title">🗽 Ameryka Płn.</span>
+              <span class="cont-meta" data-cont-meta="ameryka_pln">—</span>
+            </button>
+            <button type="button" class="hits-continent-btn" data-continent="ameryka_pld" role="tab" aria-selected="false">
+              <span class="cont-title">🌴 Ameryka Płd.</span>
+              <span class="cont-meta" data-cont-meta="ameryka_pld">—</span>
+            </button>
+            <button type="button" class="hits-continent-btn" data-continent="afryka" role="tab" aria-selected="false">
+              <span class="cont-title">🦁 Afryka</span>
+              <span class="cont-meta" data-cont-meta="afryka">—</span>
+            </button>
+            <button type="button" class="hits-continent-btn" data-continent="oceania" role="tab" aria-selected="false">
+              <span class="cont-title">🦘 Oceania</span>
+              <span class="cont-meta" data-cont-meta="oceania">—</span>
+            </button>
+          </div>
+        </div>
+
         <!-- Interactive controls: Duration switcher + Origin airports + Search/Sort -->
         <div class="hits-controls">
           <div class="hits-control-row">
@@ -508,6 +549,6 @@
     </div>
   </footer>
 
-  <script src="./app.js?v=20270102-1"></script>
+  <script src="./app.js?v=20270102-2"></script>
 </body>
 </html>

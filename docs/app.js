@@ -41,6 +41,8 @@
     megaCity: "",
     megaQuery: "",
     megaSort: "discount",
+    hitsContinent: "all", // "all" | "europa" | "azja" | "ameryka_pln" | "ameryka_pld" | "afryka" | "oceania"
+    hitsHohohoOnly: false,
     hitsDuration: "all", // "all" | "short" (1-3n) | "medium" (4-7n) | "long" (8+n)
     hitsOrigin: "ALL", // "ALL" | "POZ" | "BER" | "WRO" | "GDN" | "WAW" | "WMI"
     hitsQuery: "",
@@ -65,6 +67,9 @@
     hitsStatCheapest: document.getElementById("hitsStatCheapest"),
     hitsStatMaxDisc: document.getElementById("hitsStatMaxDisc"),
     hitsStatCount: document.getElementById("hitsStatCount"),
+    hitsContinentBar: document.getElementById("hitsContinentBar"),
+    hitsContinentBtns: Array.from(document.querySelectorAll(".hits-continent-btn")),
+    hitsHohohoCheck: document.getElementById("hitsHohohoCheck"),
     hitsDurationBar: document.getElementById("hitsDurationBar"),
     hitsDurationBtns: Array.from(document.querySelectorAll(".hits-duration-btn")),
     hitsOriginBar: document.getElementById("hitsOriginBar"),
@@ -1053,41 +1058,71 @@
     if (isHits) renderMultiHits();
   }
 
+  const CONTINENT_META = {
+    all: { emoji: "🌍", label: "Cały świat" },
+    europa: { emoji: "🇪🇺", label: "Europa" },
+    azja: { emoji: "🌏", label: "Azja" },
+    ameryka_pln: { emoji: "🗽", label: "Ameryka Płn." },
+    ameryka_pld: { emoji: "🌴", label: "Ameryka Płd." },
+    afryka: { emoji: "🦁", label: "Afryka" },
+    oceania: { emoji: "🦘", label: "Oceania" },
+  };
+
+  function inferContinentFromCountry(country) {
+    const c = (country || "").toLowerCase();
+    if (/japonia|korea|tajlandia|wietnam|chiny|indie|indonezja|malezja|singapur|filipiny|sri lanka|malediwy|gruzja|armenia|emiraty|katar|oman|jordania|izrael|kazachstan|uzbekistan|hongkong|tajwan/.test(c)) return "azja";
+    if (/stany zjednoczone|kanada|meksyk|kuba|dominikana|jamajka|kostaryka|panama|bahamy|portoryko/.test(c)) return "ameryka_pln";
+    if (/brazylia|argentyna|kolumbia|peru|chile|ekwador|boliwia|urugwaj/.test(c)) return "ameryka_pld";
+    if (/maroko|egipt|tunezja|algieria|zielonego przylądka|kenia|tanzania|południowej afryki|rpa|mauritius|seszele|senegal|gambia|etiopia|madagaskar|namibia/.test(c)) return "afryka";
+    if (/australia|nowa zelandia|fidżi|polinezja/.test(c)) return "oceania";
+    return "europa";
+  }
+
   function getMultiHitsDeals() {
     const mh = state.snapshot?.multi_hits;
     if (mh && Array.isArray(mh.deals) && mh.deals.length) {
-      return mh.deals;
+      return mh.deals.map((d) => ({
+        ...d,
+        continent: d.continent || inferContinentFromCountry(d.country),
+        is_hohoho: d.is_hohoho !== undefined ? d.is_hohoho : (d.discount_pct >= 62 || d.price_pln <= 150 || (d.pln_per_1000km != null && d.pln_per_1000km <= 115)),
+      }));
     }
     // Fallback before first GitHub Actions multi-airport scan: build from POZ mega_deals
     const fallback = (state.snapshot?.mega_deals?.deals || [])
       .filter((d) => d.inbound_date && d.nights >= 1)
-      .map((d) => ({
-        id: d.id,
-        origin_iata: "POZ",
-        origin_city: "Poznań",
-        origin_short: "Poznań",
-        iata: d.iata,
-        city: d.city,
-        country: d.country,
-        airline: d.airline,
-        is_lowcost: false,
-        is_direct: Boolean(d.is_direct),
-        stops: d.stops ?? (d.is_direct ? 0 : 1),
-        distance_km: d.distance_km || 0,
-        outbound_date: d.outbound_date,
-        outbound_label: d.outbound_label,
-        inbound_date: d.inbound_date,
-        inbound_label: d.inbound_label,
-        nights: d.nights,
-        duration_bucket: d.nights <= 3 ? "short" : d.nights <= 7 ? "medium" : "long",
-        price_pln: d.price_pln,
-        typical_price_pln: d.typical_price_pln || 0,
-        discount_pct: d.discount_pct || 0,
-        pln_per_1000km: d.pln_per_1000km || null,
-        hit_score: (d.discount_pct || 0) * 1.15,
-        source: d.source || "POZ",
-        booking_url: d.booking_url,
-      }));
+      .map((d) => {
+        const cont = inferContinentFromCountry(d.country);
+        return {
+          id: d.id,
+          origin_iata: "POZ",
+          origin_city: "Poznań",
+          origin_short: "Poznań",
+          iata: d.iata,
+          city: d.city,
+          country: d.country,
+          continent: cont,
+          continent_label: CONTINENT_META[cont]?.label || "Świat",
+          airline: d.airline,
+          is_lowcost: false,
+          is_direct: Boolean(d.is_direct),
+          stops: d.stops ?? (d.is_direct ? 0 : 1),
+          distance_km: d.distance_km || 0,
+          outbound_date: d.outbound_date,
+          outbound_label: d.outbound_label,
+          inbound_date: d.inbound_date,
+          inbound_label: d.inbound_label,
+          nights: d.nights,
+          duration_bucket: d.nights <= 3 ? "short" : d.nights <= 7 ? "medium" : "long",
+          price_pln: d.price_pln,
+          typical_price_pln: d.typical_price_pln || 0,
+          discount_pct: d.discount_pct || 0,
+          pln_per_1000km: d.pln_per_1000km || null,
+          hit_score: (d.discount_pct || 0) * 1.15,
+          is_hohoho: (d.discount_pct || 0) >= 55,
+          source: d.source || "POZ",
+          booking_url: d.booking_url,
+        };
+      });
     return fallback;
   }
 
@@ -1111,13 +1146,18 @@
       ? `<span class="mega-typical-strike">~${formatPln(d.typical_price_pln)}</span>`
       : "";
     const perKm = d.pln_per_1000km ? `${Math.round(d.pln_per_1000km)} zł / 1000 km` : "";
+    const contInfo = CONTINENT_META[d.continent] || CONTINENT_META.europa;
+    const hohohoBadge = d.is_hohoho ? `<span class="hohoho-pill">🔥 HOHOHO!</span>` : "";
 
     return `
       <article class="hit-ticket is-${theme}">
         <div class="hit-ticket-top">
           <div class="hit-ticket-ribbon">
             <span class="hit-ribbon-badge">${ribbonText}</span>
-            <span class="origin-pill is-${esc(d.origin_iata)}">z ${esc(d.origin_iata)}</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;">
+              ${hohohoBadge}
+              <span class="origin-pill is-${esc(d.origin_iata)}">z ${esc(d.origin_iata)}</span>
+            </span>
           </div>
 
           <div class="hit-route-visual">
@@ -1146,7 +1186,7 @@
 
           <div class="hit-dest-headline">
             <span>${esc(d.city)}</span>
-            <span class="hit-dest-country">${esc(d.country)}</span>
+            <span class="hit-dest-country">${contInfo.emoji} ${esc(d.country)}</span>
           </div>
         </div>
 
@@ -1182,6 +1222,12 @@
     if (!el.hitsTrophyGrid || !el.hitsListGrid) return;
     const all = getMultiHitsDeals();
 
+    el.hitsContinentBtns.forEach((btn) => {
+      const isAct = btn.dataset.continent === state.hitsContinent;
+      btn.classList.toggle("is-active", isAct);
+      btn.setAttribute("aria-selected", String(isAct));
+    });
+    if (el.hitsHohohoCheck) el.hitsHohohoCheck.checked = state.hitsHohohoOnly;
     el.hitsDurationBtns.forEach((btn) => {
       btn.classList.toggle("is-active", btn.dataset.duration === state.hitsDuration);
     });
@@ -1190,17 +1236,37 @@
     });
 
     const q = (state.hitsQuery || "").trim().toLowerCase();
-    let list = all.filter((d) => {
+
+    // Base filter (without continent) so each continent pill shows live cheapest price!
+    const baseList = all.filter((d) => {
       if (state.hitsOrigin !== "ALL" && d.origin_iata !== state.hitsOrigin) return false;
       if (state.hitsDuration === "short" && !(d.nights >= 1 && d.nights <= 3)) return false;
       if (state.hitsDuration === "medium" && !(d.nights >= 4 && d.nights <= 7)) return false;
       if (state.hitsDuration === "long" && !(d.nights >= 8)) return false;
+      if (state.hitsHohohoOnly && !d.is_hohoho) return false;
       if (q) {
-        const hay = `${d.origin_iata} ${d.origin_city} ${d.city} ${d.country} ${d.iata} ${d.airline}`.toLowerCase();
+        const hay = `${d.origin_iata} ${d.origin_city} ${d.city} ${d.country} ${d.iata} ${d.airline} ${d.continent_label || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
+
+    // Update continent pills meta (cheapest price per continent)
+    Object.keys(CONTINENT_META).forEach((cKey) => {
+      const metaEl = document.querySelector(`[data-cont-meta="${cKey}"]`);
+      if (!metaEl) return;
+      const subset = cKey === "all" ? baseList : baseList.filter((d) => d.continent === cKey);
+      if (!subset.length) {
+        metaEl.textContent = "brak";
+      } else {
+        const minP = Math.min(...subset.map((d) => d.price_pln));
+        metaEl.textContent = `od ${formatPln(minP)} (${subset.length})`;
+      }
+    });
+
+    let list = state.hitsContinent === "all"
+      ? baseList
+      : baseList.filter((d) => d.continent === state.hitsContinent);
 
     const cheapestVal = list.length ? Math.min(...list.map((d) => d.price_pln)) : null;
     const maxDiscVal = list.length ? Math.max(...list.map((d) => d.discount_pct || 0)) : 0;
@@ -1258,8 +1324,12 @@
       long: "8–14+ nocy",
     };
     const origLabel = state.hitsOrigin === "ALL" ? "6 lotnisk" : `wylot z ${state.hitsOrigin}`;
+    const contLabel = CONTINENT_META[state.hitsContinent]?.label || "Cały świat";
+    if (el.hitsListTitle) {
+      el.hitsListTitle.textContent = `Ranking największych hitów · ${contLabel} (w obie strony)`;
+    }
     if (el.hitsListCaption) {
-      el.hitsListCaption.textContent = `Pokazano ${Math.min(sorted.length, 40)} z ${sorted.length} hitów (${origLabel} · ${durLabels[state.hitsDuration]})`;
+      el.hitsListCaption.textContent = `Pokazano ${Math.min(sorted.length, 40)} z ${sorted.length} hitów (${contLabel} · ${origLabel} · ${durLabels[state.hitsDuration]})`;
     }
 
     el.hitsListGrid.innerHTML = sorted
@@ -1268,6 +1338,8 @@
         const discTag = d.discount_pct >= 15 ? `<span class="discount-tag">-${d.discount_pct}%</span>` : "";
         const perKmTag = d.pln_per_1000km ? `<span class="per-km-tag">${Math.round(d.pln_per_1000km)} zł/1000 km</span>` : "";
         const directTag = d.is_direct ? `<span class="meta-tag" style="background:#eaf8f1;color:#0d7448;">Bezpośredni</span>` : `<span class="meta-tag">${d.stops || 1} przesiadka</span>`;
+        const contInfo = CONTINENT_META[d.continent] || CONTINENT_META.europa;
+        const hohohoTag = d.is_hohoho ? `<span class="hohoho-pill">🔥 HOHOHO!</span>` : "";
         return `
           <article class="hit-row-card">
             <div class="hit-row-left">
@@ -1276,6 +1348,8 @@
                 <div class="hit-row-title">
                   <span class="origin-pill is-${esc(d.origin_iata)}">${esc(d.origin_iata)} ⇄ ${esc(d.iata)}</span>
                   <span>${esc(d.city)}</span>
+                  <span class="continent-tag">${contInfo.emoji} ${esc(contInfo.label)}</span>
+                  ${hohohoTag}
                   <span style="font-weight:500;color:var(--ink-muted);font-size:12.5px;">${esc(d.country)}</span>
                 </div>
                 <div class="hit-row-sub">
@@ -1904,6 +1978,22 @@
   if (el.sectionTabMega) el.sectionTabMega.addEventListener("click", () => switchSection("mega"));
   if (el.sectionTabHits) el.sectionTabHits.addEventListener("click", () => switchSection("hits"));
   if (el.megaTeaserBtn) el.megaTeaserBtn.addEventListener("click", () => switchSection("mega"));
+
+  if (el.hitsContinentBar) {
+    el.hitsContinentBar.addEventListener("click", (ev) => {
+      const btn = ev.target.closest(".hits-continent-btn");
+      if (!btn) return;
+      state.hitsContinent = btn.dataset.continent || "all";
+      renderMultiHits();
+    });
+  }
+
+  if (el.hitsHohohoCheck) {
+    el.hitsHohohoCheck.addEventListener("change", () => {
+      state.hitsHohohoOnly = el.hitsHohohoCheck.checked;
+      renderMultiHits();
+    });
+  }
 
   if (el.hitsDurationBar) {
     el.hitsDurationBar.addEventListener("click", (ev) => {
