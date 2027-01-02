@@ -20,6 +20,7 @@ from typing import Dict, List, Optional, Tuple
 
 from .engine import engine
 from .mega_deals import fetch_all_mega_deals
+from .multi_hits import fetch_multi_airport_hits
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = BASE_DIR / "alerts_config.json"
@@ -45,6 +46,8 @@ class AlertConfig:
     include_mega_fraction: bool = True  # Osobny blok: inni przewoźnicy za ułamek ceny (-50%+)
     mega_min_discount_pct: int = 50
     max_mega_items: int = 8
+    include_multi_hits: bool = True     # Osobny blok: Największy Hit z 6 lotnisk (POZ/BER/WRO/GDN/WAW/WMI)
+    max_multi_hits_items: int = 3
     only_new_deals: bool = False       # Przy auto-monitorze pomijaj już wysłane
     auto_enabled: bool = False
     interval_hours: int = 12
@@ -264,6 +267,32 @@ def build_alert_digest(
         except Exception:
             mega_deals = []
 
+    multi_hits: List[dict] = []
+    if cfg.include_multi_hits:
+        try:
+            mh_raw = fetch_multi_airport_hits().get("deals") or []
+            picked: List[dict] = []
+            seen_mh: set = set()
+            if mh_raw:
+                # #1 by hit_score + #1 cheapest RT + next best
+                by_hit = sorted(mh_raw, key=lambda x: (-float(x.get("hit_score") or 0), float(x["price_pln"])))
+                by_price = sorted(mh_raw, key=lambda x: (float(x["price_pln"]), -int(x.get("discount_pct") or 0)))
+                candidates_mh = [by_hit[0], by_price[0]] + by_hit[1:6]
+                for item in candidates_mh:
+                    if item["id"] in seen_mh:
+                        continue
+                    if respect_only_new and cfg.only_new_deals:
+                        prev = sent_map.get(item["id"])
+                        if prev is not None and float(item["price_pln"]) > float(prev) - 15.0:
+                            continue
+                    seen_mh.add(item["id"])
+                    picked.append(item)
+                    if len(picked) >= cfg.max_multi_hits_items:
+                        break
+            multi_hits = picked
+        except Exception:
+            multi_hits = []
+
     cheapest_micro = micro_deals[0]["total_price"] if micro_deals else None
     cheapest_other = other_deals[0]["total_price"] if other_deals else None
     cheapest_oneway = oneway_deals[0]["total_price"] if oneway_deals else None
@@ -310,6 +339,7 @@ def build_alert_digest(
         other_deals=other_deals,
         oneway_deals=oneway_deals,
         mega_deals=mega_deals,
+        multi_hits=multi_hits,
     )
 
     return {
@@ -320,7 +350,8 @@ def build_alert_digest(
         "other_count": len(other_deals),
         "oneway_count": len(oneway_deals),
         "mega_count": len(mega_deals),
-        "total_count": len(micro_deals) + len(other_deals) + len(oneway_deals) + len(mega_deals),
+        "multi_hits_count": len(multi_hits),
+        "total_count": len(micro_deals) + len(other_deals) + len(oneway_deals) + len(mega_deals) + len(multi_hits),
         "cheapest_micro": cheapest_micro,
         "cheapest_other": cheapest_other,
         "cheapest_oneway": cheapest_oneway,
@@ -330,6 +361,7 @@ def build_alert_digest(
         "other_deals": other_deals,
         "oneway_deals": oneway_deals,
         "mega_deals": mega_deals,
+        "multi_hits": multi_hits,
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     }
 
@@ -502,6 +534,55 @@ def _render_mega_row_html(deal: dict) -> str:
     """
 
 
+def _render_multi_hit_row_html(deal: dict, rank: int) -> str:
+    disc = int(deal.get("discount_pct") or 0)
+    typ = deal.get("typical_price_pln")
+    typ_html = (
+        f'<div style="font-size:11px;color:#64748b;text-decoration:line-through;">~{_esc(_fmt_pln(float(typ)))}</div>'
+        if typ
+        else ""
+    )
+    badge = "🏆 ABSOLUTNY HIT #1" if rank == 0 else ("💸 NAJTAŃSZY RT" if rank == 1 else f"🔥 HIT #{rank + 1}")
+    badge_bg = "#fbbf24" if rank == 0 else "#10b981"
+    badge_fg = "#111822" if rank == 0 else "#ffffff"
+    nights = int(deal.get("nights") or 0)
+    nights_str = _fmt_nights_short(nights) if nights else ""
+    disc_pill = (
+        f'<span style="display:inline-block;margin-left:5px;padding:2px 6px;border-radius:4px;'
+        f'background:#fef3c7;color:#92400e;font-family:monospace;font-size:10px;font-weight:800;">-{disc}%</span>'
+        if disc >= 15
+        else ""
+    )
+    return f"""
+    <tr style="background:#fffdf7;">
+      <td style="padding:12px 14px;border-bottom:1px solid #f3e2bc;vertical-align:top;">
+        <div style="margin-bottom:4px;">
+          <span style="display:inline-block;padding:2px 7px;border-radius:999px;background:{badge_bg};color:{badge_fg};font-size:10px;font-weight:800;">{badge}</span>
+          <span style="display:inline-block;margin-left:5px;padding:2px 6px;border-radius:4px;background:#0f172a;color:#fde68a;font-family:monospace;font-size:10.5px;font-weight:800;">z {_esc(deal['origin_iata'])}</span>
+          {disc_pill}
+        </div>
+        <div style="font-weight:800;font-size:15px;color:#111822;">
+          {_esc(deal['origin_iata'])} ⇄ {_esc(deal['iata'])} · {_esc(deal['city'])}
+        </div>
+        <div style="font-size:11.5px;color:#475569;margin-top:2px;">
+          {_esc(deal.get('origin_city', deal['origin_iata']))} → {_esc(deal.get('country', ''))} · {_esc(deal.get('airline', ''))}
+        </div>
+      </td>
+      <td style="padding:12px 14px;border-bottom:1px solid #f3e2bc;vertical-align:top;font-size:13px;color:#111822;">
+        <strong>{_esc(deal.get('outbound_label', ''))} → {_esc(deal.get('inbound_label', ''))}</strong>
+        {f'<div style="font-size:11.5px;color:#64748b;margin-top:3px;">{nights_str}</div>' if nights_str else ''}
+      </td>
+      <td style="padding:12px 14px;border-bottom:1px solid #f3e2bc;vertical-align:middle;text-align:right;white-space:nowrap;">
+        {typ_html}
+        <div style="font-family:monospace;font-size:19px;font-weight:800;color:#c44112;">{_esc(_fmt_pln(float(deal['price_pln'])))}</div>
+        <div style="margin-top:6px;">
+          <a href="{_esc(deal['booking_url'])}" target="_blank" style="display:inline-block;padding:6px 11px;border-radius:7px;background:#0f172a;color:#fbbf24;font-size:12px;font-weight:800;text-decoration:none;">Rezerwuj ↗</a>
+        </div>
+      </td>
+    </tr>
+    """
+
+
 def _render_email_html(
     *,
     cfg: AlertConfig,
@@ -510,8 +591,10 @@ def _render_email_html(
     other_deals: List[dict],
     oneway_deals: List[dict],
     mega_deals: Optional[List[dict]] = None,
+    multi_hits: Optional[List[dict]] = None,
 ) -> str:
     mega_deals = mega_deals or []
+    multi_hits = multi_hits or []
     now_pl = datetime.datetime.now().strftime("%d.%m.%Y, godz. %H:%M")
     ow_limit_str = _fmt_pln(cfg.max_one_way_price)
 
@@ -624,6 +707,28 @@ def _render_email_html(
     else:
         oneway_section = ""
 
+    if multi_hits:
+        mh_rows = "".join(_render_multi_hit_row_html(d, i) for i, d in enumerate(multi_hits))
+        multi_hits_section = f"""
+        <div style="margin:0 0 24px;border:2px solid #d97706;border-radius:14px;overflow:hidden;background:#ffffff;">
+          <div style="background:#0f172a;color:#ffffff;padding:15px 18px;border-bottom:2px solid #f59e0b;">
+            <div style="font-size:11px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#fbbf24;">
+              🏆 RADAR 6 LOTNISK · POZ · BER · WRO · GDN · WAW · WMI (TAM I Z POWROTEM)
+            </div>
+            <div style="font-size:18px;font-weight:800;margin-top:3px;">
+              Największy Hit Cenowy ze wszystkich 6 lotnisk
+            </div>
+          </div>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+            <tbody>
+              {mh_rows}
+            </tbody>
+          </table>
+        </div>
+        """
+    else:
+        multi_hits_section = ""
+
     mega_pill_html = (
         f'<span style="display:inline-block;background:#0d7448;color:#ffffff;padding:4px 10px;border-radius:999px;font-weight:700;margin-right:8px;">'
         f'💎 Inni przewoźnicy (-{cfg.mega_min_discount_pct}%+): {len(mega_deals)}'
@@ -655,6 +760,7 @@ def _render_email_html(
     </div>
 
     {micro_section}
+    {multi_hits_section}
     {mega_section}
     {other_section}
     {oneway_section}
@@ -786,6 +892,8 @@ def send_alert_now(
             sent_deals[d["id"]] = d["total_price"]
         for md in digest.get("mega_deals") or []:
             sent_deals[md["id"]] = md["price_pln"]
+        for mh in digest.get("multi_hits") or []:
+            sent_deals[mh["id"]] = mh["price_pln"]
         state["sent_deals"] = sent_deals
         state["last_sent_at"] = now_iso
         if not as_draft:

@@ -41,6 +41,10 @@
     megaCity: "",
     megaQuery: "",
     megaSort: "discount",
+    hitsDuration: "all", // "all" | "short" (1-3n) | "medium" (4-7n) | "long" (8+n)
+    hitsOrigin: "ALL", // "ALL" | "POZ" | "BER" | "WRO" | "GDN" | "WAW" | "WMI"
+    hitsQuery: "",
+    hitsSort: "hit_score",
     deals: [],
     meta: null,
     savedMap: loadSavedDeals(),
@@ -52,9 +56,25 @@
     openAlertsBtn: document.getElementById("openAlertsBtn"),
     sectionTabLowcost: document.getElementById("sectionTabLowcost"),
     sectionTabMega: document.getElementById("sectionTabMega"),
+    sectionTabHits: document.getElementById("sectionTabHits"),
     megaNavBadge: document.getElementById("megaNavBadge"),
+    hitsNavBadge: document.getElementById("hitsNavBadge"),
     lowcostSection: document.getElementById("lowcostSection"),
     megaSection: document.getElementById("megaSection"),
+    hitsSection: document.getElementById("hitsSection"),
+    hitsStatCheapest: document.getElementById("hitsStatCheapest"),
+    hitsStatMaxDisc: document.getElementById("hitsStatMaxDisc"),
+    hitsStatCount: document.getElementById("hitsStatCount"),
+    hitsDurationBar: document.getElementById("hitsDurationBar"),
+    hitsDurationBtns: Array.from(document.querySelectorAll(".hits-duration-btn")),
+    hitsOriginBar: document.getElementById("hitsOriginBar"),
+    hitsOriginBtns: Array.from(document.querySelectorAll(".hits-origin-btn")),
+    hitsQueryInput: document.getElementById("hitsQueryInput"),
+    hitsSortSelect: document.getElementById("hitsSortSelect"),
+    hitsTrophyGrid: document.getElementById("hitsTrophyGrid"),
+    hitsListTitle: document.getElementById("hitsListTitle"),
+    hitsListCaption: document.getElementById("hitsListCaption"),
+    hitsListGrid: document.getElementById("hitsListGrid"),
     megaTeaser: document.getElementById("megaTeaser"),
     megaTeaserItems: document.getElementById("megaTeaserItems"),
     megaTeaserBtn: document.getElementById("megaTeaserBtn"),
@@ -1019,13 +1039,264 @@
   }
 
   function switchSection(section) {
-    state.activeSection = section === "mega" ? "mega" : "lowcost";
+    state.activeSection = section === "mega" ? "mega" : section === "hits" ? "hits" : "lowcost";
+    const isLow = state.activeSection === "lowcost";
     const isMega = state.activeSection === "mega";
-    if (el.sectionTabLowcost) el.sectionTabLowcost.classList.toggle("is-active", !isMega);
+    const isHits = state.activeSection === "hits";
+    if (el.sectionTabLowcost) el.sectionTabLowcost.classList.toggle("is-active", isLow);
     if (el.sectionTabMega) el.sectionTabMega.classList.toggle("is-active", isMega);
-    if (el.lowcostSection) el.lowcostSection.hidden = isMega;
+    if (el.sectionTabHits) el.sectionTabHits.classList.toggle("is-active", isHits);
+    if (el.lowcostSection) el.lowcostSection.hidden = !isLow;
     if (el.megaSection) el.megaSection.hidden = !isMega;
+    if (el.hitsSection) el.hitsSection.hidden = !isHits;
     if (isMega) renderMegaDeals();
+    if (isHits) renderMultiHits();
+  }
+
+  function getMultiHitsDeals() {
+    const mh = state.snapshot?.multi_hits;
+    if (mh && Array.isArray(mh.deals) && mh.deals.length) {
+      return mh.deals;
+    }
+    // Fallback before first GitHub Actions multi-airport scan: build from POZ mega_deals
+    const fallback = (state.snapshot?.mega_deals?.deals || [])
+      .filter((d) => d.inbound_date && d.nights >= 1)
+      .map((d) => ({
+        id: d.id,
+        origin_iata: "POZ",
+        origin_city: "Poznań",
+        origin_short: "Poznań",
+        iata: d.iata,
+        city: d.city,
+        country: d.country,
+        airline: d.airline,
+        is_lowcost: false,
+        is_direct: Boolean(d.is_direct),
+        stops: d.stops ?? (d.is_direct ? 0 : 1),
+        distance_km: d.distance_km || 0,
+        outbound_date: d.outbound_date,
+        outbound_label: d.outbound_label,
+        inbound_date: d.inbound_date,
+        inbound_label: d.inbound_label,
+        nights: d.nights,
+        duration_bucket: d.nights <= 3 ? "short" : d.nights <= 7 ? "medium" : "long",
+        price_pln: d.price_pln,
+        typical_price_pln: d.typical_price_pln || 0,
+        discount_pct: d.discount_pct || 0,
+        pln_per_1000km: d.pln_per_1000km || null,
+        hit_score: (d.discount_pct || 0) * 1.15,
+        source: d.source || "POZ",
+        booking_url: d.booking_url,
+      }));
+    return fallback;
+  }
+
+  function renderHitsNavBadge() {
+    if (!el.hitsNavBadge) return;
+    const all = getMultiHitsDeals();
+    if (!all.length) {
+      el.hitsNavBadge.textContent = "—";
+      return;
+    }
+    const minP = Math.min(...all.map((d) => d.price_pln));
+    el.hitsNavBadge.textContent = `od ${formatPln(minP)}`;
+  }
+
+  function renderTrophyTicketCard(d, theme, ribbonText) {
+    const stopsLabel = d.is_direct ? "Bezpośredni" : `${d.stops || 1} przesiadka`;
+    const nightsTxt = formatNights(d.nights || 0);
+    const savePln = d.typical_price_pln && d.typical_price_pln > d.price_pln ? d.typical_price_pln - d.price_pln : 0;
+    const discHtml = d.discount_pct >= 15 ? `<span class="discount-tag">-${d.discount_pct}%</span>` : "";
+    const typicalHtml = d.typical_price_pln
+      ? `<span class="mega-typical-strike">~${formatPln(d.typical_price_pln)}</span>`
+      : "";
+    const perKm = d.pln_per_1000km ? `${Math.round(d.pln_per_1000km)} zł / 1000 km` : "";
+
+    return `
+      <article class="hit-ticket is-${theme}">
+        <div class="hit-ticket-top">
+          <div class="hit-ticket-ribbon">
+            <span class="hit-ribbon-badge">${ribbonText}</span>
+            <span class="origin-pill is-${esc(d.origin_iata)}">z ${esc(d.origin_iata)}</span>
+          </div>
+
+          <div class="hit-route-visual">
+            <div class="hit-code-block">
+              <span class="hit-iata-big">${esc(d.origin_iata)}</span>
+              <span class="hit-city-small">${esc(d.origin_short || d.origin_city)}</span>
+            </div>
+
+            <div class="hit-arc-box">
+              <svg viewBox="0 0 110 28" class="hit-arc-svg" aria-hidden="true">
+                <path d="M6 22 Q55 -4 104 22" stroke="rgba(255,255,255,0.55)" stroke-width="1.8" stroke-dasharray="3 3" fill="none" />
+                <circle cx="6" cy="22" r="2.8" fill="#ffffff" />
+                <circle cx="104" cy="22" r="3.2" fill="#fbbf24" />
+                <g transform="translate(55,8)">
+                  <path d="M7 0 L-3 -4 L-1 0 L-3 4 Z" fill="#ffffff" />
+                </g>
+              </svg>
+              <span class="hit-arc-meta">${d.distance_km ? `${d.distance_km} km · ` : ""}${esc(stopsLabel)}</span>
+            </div>
+
+            <div class="hit-code-block is-right">
+              <span class="hit-iata-big">${esc(d.iata)}</span>
+              <span class="hit-city-small">${esc(d.city)}</span>
+            </div>
+          </div>
+
+          <div class="hit-dest-headline">
+            <span>${esc(d.city)}</span>
+            <span class="hit-dest-country">${esc(d.country)}</span>
+          </div>
+        </div>
+
+        <div class="hit-ticket-divider" aria-hidden="true">
+          <div class="hit-ticket-dashes"></div>
+        </div>
+
+        <div class="hit-ticket-body">
+          <div class="hit-ticket-meta">
+            <span>📅 <strong>${esc(d.outbound_label)} → ${esc(d.inbound_label)}</strong></span>
+            <span class="meta-tag">${esc(nightsTxt)}</span>
+            <span class="meta-tag">${esc(d.airline)}</span>
+            ${perKm ? `<span class="per-km-tag">${esc(perKm)}</span>` : ""}
+          </div>
+
+          <div class="hit-ticket-foot">
+            <div>
+              <div class="hit-price-big">${formatPln(d.price_pln)}</div>
+              <div class="hit-price-sub">
+                ${typicalHtml}
+                ${discHtml}
+                ${savePln > 40 ? `<span>oszczędzasz ~${formatPln(savePln)}</span>` : `<span>tam i z powrotem</span>`}
+              </div>
+            </div>
+            <a href="${esc(d.booking_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-book">Rezerwuj ↗</a>
+          </div>
+        </div>
+      </article>
+    `;
+  }
+
+  function renderMultiHits() {
+    if (!el.hitsTrophyGrid || !el.hitsListGrid) return;
+    const all = getMultiHitsDeals();
+
+    el.hitsDurationBtns.forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.duration === state.hitsDuration);
+    });
+    el.hitsOriginBtns.forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.origin === state.hitsOrigin);
+    });
+
+    const q = (state.hitsQuery || "").trim().toLowerCase();
+    let list = all.filter((d) => {
+      if (state.hitsOrigin !== "ALL" && d.origin_iata !== state.hitsOrigin) return false;
+      if (state.hitsDuration === "short" && !(d.nights >= 1 && d.nights <= 3)) return false;
+      if (state.hitsDuration === "medium" && !(d.nights >= 4 && d.nights <= 7)) return false;
+      if (state.hitsDuration === "long" && !(d.nights >= 8)) return false;
+      if (q) {
+        const hay = `${d.origin_iata} ${d.origin_city} ${d.city} ${d.country} ${d.iata} ${d.airline}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const cheapestVal = list.length ? Math.min(...list.map((d) => d.price_pln)) : null;
+    const maxDiscVal = list.length ? Math.max(...list.map((d) => d.discount_pct || 0)) : 0;
+    if (el.hitsStatCheapest) el.hitsStatCheapest.textContent = cheapestVal != null ? formatPln(cheapestVal) : "—";
+    if (el.hitsStatMaxDisc) el.hitsStatMaxDisc.textContent = maxDiscVal > 0 ? `-${maxDiscVal}%` : "—";
+    if (el.hitsStatCount) el.hitsStatCount.textContent = String(list.length);
+
+    if (!list.length) {
+      el.hitsTrophyGrid.innerHTML = "";
+      el.hitsListCaption.textContent = "0 ofert";
+      el.hitsListGrid.innerHTML = `
+        <div class="empty-state" style="grid-column:1/-1;">
+          <p class="empty-title">Brak hitów dla wybranych filtrów</p>
+          <p class="empty-sub">Spróbuj zmienić długość wyjazdu lub wybrać „Wszystkie (6 lotnisk)” powyżej.</p>
+        </div>
+      `;
+      return;
+    }
+
+    // Pick 3 distinct Trophy Showcase Cards: #1 Hit Score, #1 Cheapest RT, #1 Best per 1000 km
+    const byHit = [...list].sort((a, b) => (b.hit_score || 0) - (a.hit_score || 0) || a.price_pln - b.price_pln);
+    const byPrice = [...list].sort((a, b) => a.price_pln - b.price_pln || (b.discount_pct || 0) - (a.discount_pct || 0));
+    const byKm = [...list].sort((a, b) => (a.pln_per_1000km ?? 999999) - (b.pln_per_1000km ?? 999999) || a.price_pln - b.price_pln);
+
+    const card1 = byHit[0];
+    const card2 = byPrice.find((x) => x.id !== card1.id) || byPrice[0];
+    const usedIds = new Set([card1.id, card2.id]);
+    const card3 = byKm.find((x) => !usedIds.has(x.id)) || byHit.find((x) => !usedIds.has(x.id)) || byKm[0];
+
+    const trophyCards = [
+      renderTrophyTicketCard(card1, "gold", "🏆 ABSOLUTNY HIT #1"),
+      card2 && card2.id !== card1.id ? renderTrophyTicketCard(card2, "emerald", "💸 NAJTAŃSZY W OBIE STRONY") : "",
+      card3 && !usedIds.has(card3.id) ? renderTrophyTicketCard(card3, "indigo", "🌍 KRÓL DYSTANSU (ZŁ/1000 KM)") : "",
+    ].filter(Boolean);
+    el.hitsTrophyGrid.innerHTML = trophyCards.join("");
+
+    // Sort main ranked list according to user's sort dropdown
+    const sorted = [...list];
+    if (state.hitsSort === "price") {
+      sorted.sort((a, b) => a.price_pln - b.price_pln || (b.discount_pct || 0) - (a.discount_pct || 0));
+    } else if (state.hitsSort === "discount") {
+      sorted.sort((a, b) => (b.discount_pct || 0) - (a.discount_pct || 0) || a.price_pln - b.price_pln);
+    } else if (state.hitsSort === "per_km") {
+      sorted.sort((a, b) => (a.pln_per_1000km ?? 999999) - (b.pln_per_1000km ?? 999999) || a.price_pln - b.price_pln);
+    } else if (state.hitsSort === "date") {
+      sorted.sort((a, b) => (a.outbound_date || "9999").localeCompare(b.outbound_date || "9999") || a.price_pln - b.price_pln);
+    } else {
+      sorted.sort((a, b) => (b.hit_score || 0) - (a.hit_score || 0) || a.price_pln - b.price_pln);
+    }
+
+    const durLabels = {
+      all: "wszystkie długości",
+      short: "1–3 noce",
+      medium: "4–7 nocy",
+      long: "8–14+ nocy",
+    };
+    const origLabel = state.hitsOrigin === "ALL" ? "6 lotnisk" : `wylot z ${state.hitsOrigin}`;
+    if (el.hitsListCaption) {
+      el.hitsListCaption.textContent = `Pokazano ${Math.min(sorted.length, 40)} z ${sorted.length} hitów (${origLabel} · ${durLabels[state.hitsDuration]})`;
+    }
+
+    el.hitsListGrid.innerHTML = sorted
+      .slice(0, 40)
+      .map((d, idx) => {
+        const discTag = d.discount_pct >= 15 ? `<span class="discount-tag">-${d.discount_pct}%</span>` : "";
+        const perKmTag = d.pln_per_1000km ? `<span class="per-km-tag">${Math.round(d.pln_per_1000km)} zł/1000 km</span>` : "";
+        const directTag = d.is_direct ? `<span class="meta-tag" style="background:#eaf8f1;color:#0d7448;">Bezpośredni</span>` : `<span class="meta-tag">${d.stops || 1} przesiadka</span>`;
+        return `
+          <article class="hit-row-card">
+            <div class="hit-row-left">
+              <span class="hit-rank-num">#${idx + 1}</span>
+              <div class="hit-row-info">
+                <div class="hit-row-title">
+                  <span class="origin-pill is-${esc(d.origin_iata)}">${esc(d.origin_iata)} ⇄ ${esc(d.iata)}</span>
+                  <span>${esc(d.city)}</span>
+                  <span style="font-weight:500;color:var(--ink-muted);font-size:12.5px;">${esc(d.country)}</span>
+                </div>
+                <div class="hit-row-sub">
+                  <span>📅 ${esc(d.outbound_label)} → ${esc(d.inbound_label)} · <strong>${formatNights(d.nights)}</strong></span>
+                  <span>· ${esc(d.airline)}</span>
+                  ${directTag}
+                  ${perKmTag}
+                </div>
+              </div>
+            </div>
+            <div class="hit-row-right">
+              <div style="display:flex;align-items:baseline;gap:6px;">
+                ${discTag}
+                <span class="hit-row-price">${formatPln(d.price_pln)}</span>
+              </div>
+              <a href="${esc(d.booking_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-book">Rezerwuj ↗</a>
+            </div>
+          </article>
+        `;
+      })
+      .join("");
   }
 
   function renderMegaTeaser() {
@@ -1263,6 +1534,7 @@
   function recomputeAndRender() {
     if (!state.snapshot) return;
     renderMegaTeaser();
+    renderHitsNavBadge();
     renderWeekendSpotlight();
     if (state.view !== "saved") {
       const res = computeDeals();
@@ -1275,6 +1547,7 @@
     }
     renderDeals();
     if (state.activeSection === "mega") renderMegaDeals();
+    if (state.activeSection === "hits") renderMultiHits();
   }
 
   function renderDeals() {
@@ -1502,6 +1775,10 @@
     const megaFrac = (state.snapshot?.mega_deals?.deals || [])
       .filter((d) => (d.discount_pct || 0) >= 50)
       .slice(0, 8);
+    const topMultiHits = getMultiHitsDeals()
+      .slice()
+      .sort((a, b) => (b.hit_score || 0) - (a.hit_score || 0) || a.price_pln - b.price_pln)
+      .slice(0, 3);
 
     const microRows = micro.length
       ? micro
@@ -1545,9 +1822,32 @@
           .join("")
       : `<p class="empty-sub">Brak obecnie mega ofert innych przewoźników z rabatem -50%+.</p>`;
 
+    const multiHitsRows = topMultiHits.length
+      ? topMultiHits
+          .map(
+            (d, i) => `
+          <div class="combo-row" style="border-color:#f3d49b;background:#fffdf7;">
+            <div>
+              <div class="combo-dates">
+                <span class="origin-pill is-${esc(d.origin_iata)}" style="margin-right:5px;">z ${esc(d.origin_iata)}</span>
+                ${i === 0 ? `<span class="micro-badge" style="margin-right:5px;background:#fef3c7;color:#92400e;">🏆 HIT #1</span>` : ""}
+                ${esc(d.city)} (${esc(d.iata)})
+                ${d.discount_pct >= 15 ? `<span class="discount-tag" style="margin-left:5px;">-${d.discount_pct}%</span>` : ""}
+              </div>
+              <div class="combo-sub mono">${esc(d.outbound_label)} → ${esc(d.inbound_label)} · ${formatNights(d.nights)} · ${esc(d.airline)}</div>
+            </div>
+            <div class="combo-right">
+              <strong class="combo-price" style="color:var(--hot);">${formatPln(d.price_pln)}</strong>
+              <a href="${esc(d.booking_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-book">Rezerwuj ↗</a>
+            </div>
+          </div>`
+          )
+          .join("")
+      : `<p class="empty-sub">Dane z 6 lotnisk pojawią się po najbliższym automatycznym skanie GitHub Actions.</p>`;
+
     el.alertsDrawerBody.innerHTML = `
       <div class="alerts-note">
-        <strong>Reguła alertów Gmail:</strong> workflow <strong>GitHub Actions</strong> co 3 godziny skanuje wszystkie 47 tras z Poznania (Ryanair + Wizz Air + Mix) oraz innych przewoźników/czartery i wysyła maila na <strong>kristopoznan@gmail.com</strong> dla lotów <strong>poniżej 120 zł w 1 stronę</strong> (na górze <strong>Pt/Sob → Nd/Pn</strong>, 1 nocleg najpierw) oraz <strong>osobnego bloku 💎 Mega Oferty innych przewoźników (-50%+)</strong>.
+        <strong>Reguła alertów Gmail:</strong> workflow <strong>GitHub Actions</strong> co 3 godziny skanuje wszystkie trasy z Poznania (Ryanair + Wizz Air + Mix), innych przewoźników/czartery oraz <strong>6 lotnisk (POZ · BER · WRO · GDN · WAW · WMI)</strong> i wysyła maila na <strong>kristopoznan@gmail.com</strong> dla lotów <strong>poniżej 120 zł w 1 stronę</strong>, <strong>Mega Ofert (-50%+)</strong> oraz <strong>🏆 Największego Hitu Cenowego z 6 lotnisk</strong>.
       </div>
       <div class="alerts-form">
         <div style="font-size:13.5px;font-weight:700;color:var(--ink);">Aktywacja automatycznej wysyłki z GitHub Actions (1 minuta):</div>
@@ -1564,6 +1864,10 @@
       <div>
         <h3 class="drawer-section-title">⚡ Aktualnie kwalifikujące się Pt/Sob → Nd/Pn (&lt; 120 zł/str.): ${micro.length}</h3>
         <div class="combo-list">${microRows}</div>
+      </div>
+      <div>
+        <h3 class="drawer-section-title" style="color:#92400e;">🏆 Blok w mailu · Największy Hit z 6 lotnisk (POZ/BER/WRO/GDN/WAW/WMI): ${topMultiHits.length}</h3>
+        <div class="combo-list">${multiHitsRows}</div>
       </div>
       <div>
         <h3 class="drawer-section-title" style="color:#0d7448;">💎 Blok w mailu · Inni przewoźnicy za ułamek ceny (-50%+): ${megaFrac.length}</h3>
@@ -1598,7 +1902,40 @@
   /* Events */
   if (el.sectionTabLowcost) el.sectionTabLowcost.addEventListener("click", () => switchSection("lowcost"));
   if (el.sectionTabMega) el.sectionTabMega.addEventListener("click", () => switchSection("mega"));
+  if (el.sectionTabHits) el.sectionTabHits.addEventListener("click", () => switchSection("hits"));
   if (el.megaTeaserBtn) el.megaTeaserBtn.addEventListener("click", () => switchSection("mega"));
+
+  if (el.hitsDurationBar) {
+    el.hitsDurationBar.addEventListener("click", (ev) => {
+      const btn = ev.target.closest(".hits-duration-btn");
+      if (!btn) return;
+      state.hitsDuration = btn.dataset.duration || "all";
+      renderMultiHits();
+    });
+  }
+
+  if (el.hitsOriginBar) {
+    el.hitsOriginBar.addEventListener("click", (ev) => {
+      const btn = ev.target.closest(".hits-origin-btn");
+      if (!btn) return;
+      state.hitsOrigin = btn.dataset.origin || "ALL";
+      renderMultiHits();
+    });
+  }
+
+  if (el.hitsQueryInput) {
+    el.hitsQueryInput.addEventListener("input", () => {
+      state.hitsQuery = el.hitsQueryInput.value;
+      renderMultiHits();
+    });
+  }
+
+  if (el.hitsSortSelect) {
+    el.hitsSortSelect.addEventListener("change", () => {
+      state.hitsSort = el.hitsSortSelect.value;
+      renderMultiHits();
+    });
+  }
 
   if (el.weekendPickerBar) {
     el.weekendPickerBar.addEventListener("click", (ev) => {

@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
 
 from backend.engine import engine  # noqa: E402
 from backend.mega_deals import fetch_all_mega_deals  # noqa: E402
+from backend.multi_hits import fetch_multi_airport_hits  # noqa: E402
 
 
 def build_snapshot(months: int = 4, output_path: Path | None = None) -> Path:
@@ -65,9 +66,10 @@ def build_snapshot(months: int = 4, output_path: Path | None = None) -> Path:
         )
 
     mega_deals = fetch_all_mega_deals(lowcost_iatas=lowcost_iatas)
+    multi_hits = fetch_multi_airport_hits()
 
     payload = {
-        "schema_version": 2,
+        "schema_version": 3,
         "origin": "POZ",
         "origin_name": "Poznań-Ławica",
         "months": snap.months,
@@ -81,6 +83,7 @@ def build_snapshot(months: int = 4, output_path: Path | None = None) -> Path:
         "alert_one_way_threshold_pln": 120,
         "routes": routes_out,
         "mega_deals": mega_deals,
+        "multi_hits": multi_hits,
     }
 
     target = output_path or (ROOT / "docs" / "data" / "snapshot.json")
@@ -93,8 +96,9 @@ def build_snapshot(months: int = 4, output_path: Path | None = None) -> Path:
     print(
         f"Snapshot saved to {target} ({size_kb:.1f} KB) | "
         f"{len(routes_out)} active routes ({snap.ryanair_routes_count} RYR + {snap.wizzair_routes_count} WZZ) + "
-        f"{mega_deals['total_count']} mega deals ({mega_deals['fraction_count']} fraction) "
-        f"in {snap.duration_sec + mega_deals['duration_sec']:.2f}s"
+        f"{mega_deals['total_count']} mega deals ({mega_deals['fraction_count']} fraction) + "
+        f"{multi_hits['total_count']} multi-airport hits "
+        f"in {snap.duration_sec + mega_deals['duration_sec'] + multi_hits['duration_sec']:.2f}s"
     )
     return target
 
